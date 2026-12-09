@@ -96,8 +96,8 @@ class IsolatedClipboardReliabilityTests(unittest.TestCase):
                 XDG_CONFIG_HOME=temp,
                 WLR_RENDERER="pixman",
                 WLR_LIBINPUT_NO_DEVICES="1",
-                LD_LIBRARY_PATH=str(WLROOTS_BUILD),
             )
+            # only the nested Rack compositor uses the private wlroots; the host is the distribution Sway
             for name in ("WAYLAND_DISPLAY", "DISPLAY", "SWAYSOCK", "I3SOCK"):
                 base_env.pop(name, None)
 
@@ -120,7 +120,8 @@ class IsolatedClipboardReliabilityTests(unittest.TestCase):
                         self.skipTest("sandbox blocks local Wayland sockets")
                     raise
 
-                nested_env = dict(base_env, WLR_BACKENDS="wayland", WAYLAND_DISPLAY=host_socket.name)
+                nested_env = dict(base_env, WLR_BACKENDS="wayland", WAYLAND_DISPLAY=host_socket.name,
+                                  LD_LIBRARY_PATH=str(WLROOTS_BUILD))
                 before = wayland_sockets(runtime)
                 nested = subprocess.Popen(
                     [str(RACK_SWAY), "-c", str(config)], env=nested_env,

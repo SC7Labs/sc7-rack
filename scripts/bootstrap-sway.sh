@@ -346,6 +346,10 @@ if [[ -n "${SC7_SWAY_DEP_PREFIX:-}" ]]; then
     export CFLAGS="-I${escaped_prefix}/usr/include -I${escaped_prefix}/usr/include/json-c -I${escaped_prefix}/usr/include/libevdev-1.0 ${CFLAGS:-}"
     export LDFLAGS="-L${escaped_lib} ${LDFLAGS:-}"
 fi
+# Link the Rack Sway with a run path to its private wlroots: it then needs no LD_LIBRARY_PATH, which every program
+# started inside the Rack would inherit (a distribution program built on the same wlroots series would otherwise load
+# the Rack's nested-only library).
+export LDFLAGS="-Wl,-rpath,${WLROOTS_BUILD// /\\ } ${LDFLAGS:-}"
 meson_extra=()
 # Sway 1.9 had its own xwayland option; from 1.10 it follows wlroots and the Rack config disables Xwayland at runtime.
 xwayland_option=()
@@ -354,6 +358,8 @@ if [[ -n "${SC7_SWAY_DEP_PREFIX:-}" ]]; then
     # Explicit options also refresh a build directory configured before the
     # local dependency prefix was available.
     meson_extra+=("-Dc_args=$CFLAGS" "-Dc_link_args=$LDFLAGS")
+else
+    meson_extra+=("-Dc_link_args=$LDFLAGS")
 fi
 
 if [[ -f "$BUILD/build.ninja" ]]; then

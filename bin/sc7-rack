@@ -209,8 +209,14 @@ WLROOTS_LIBRARY="libwlroots.so.12"
 if [[ -f "$PROJECT_ROOT/patches/WLROOTS_LIBRARY" ]]; then
     WLROOTS_LIBRARY="$(tr -d '[:space:]' < "$PROJECT_ROOT/patches/WLROOTS_LIBRARY")"
 fi
+RACK_SWAY_FOR_PATH="${SC7_RACK_SWAY_BINARY:-$PROJECT_ROOT/vendor/sway/build/sway/sway}"
 if [[ -d "$WLROOTS_BUILD" && -f "$WLROOTS_BUILD/$WLROOTS_LIBRARY" ]]; then
-    export LD_LIBRARY_PATH="$WLROOTS_BUILD${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    # A Rack Sway linked with a run path to the private wlroots (bootstrap-sway.sh) needs no LD_LIBRARY_PATH; every
+    # application started inside the Rack would inherit it. Older builds without the run path still get it.
+    if ! { command -v readelf >/dev/null 2>&1 &&
+           readelf -d "$RACK_SWAY_FOR_PATH" 2>/dev/null | grep -E 'R(UN)?PATH' | grep -qF "$WLROOTS_BUILD"; }; then
+        export LD_LIBRARY_PATH="$WLROOTS_BUILD${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    fi
 fi
 
 # Use Wayland backend for nested operation inside host compositor
