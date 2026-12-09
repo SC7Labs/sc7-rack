@@ -6,12 +6,6 @@
 #include <dirent.h>
 #include <sys/socket.h>
 
-// Icon rendering is not exercised here; this internal wlroots symbol is not
-// exported from the shared library used by the callback harness.
-bool renderer_bind_buffer(struct wlr_renderer *r, struct wlr_buffer *buffer) {
-	return false;
-}
-
 int64_t get_current_time_msec(void) {
 	return 1;
 }
@@ -59,7 +53,7 @@ static bool fixture_init(struct fixture *f) {
 	f->peer_fd = fds[1];
 	f->server_display = wl_display_create();
 	CHECK(f->server_display != NULL);
-	f->backend.local_display = f->server_display;
+	f->backend.event_loop = wl_display_get_event_loop(f->server_display);   /* wlroots 0.18: by event loop */
 	wl_list_init(&f->backend.dnd_offers);
 	wl_list_init(&f->backend.outputs);
 	wl_list_init(&f->backend.seats);

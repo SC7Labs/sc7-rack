@@ -4,6 +4,9 @@ Tests use real wlroots buffer lifecycle/signals and its public temporary
 DMA-BUF factory, with a fake renderer implementing the GLES2 addon cache.
 """
 from __future__ import annotations
+import sys as _sys
+_sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parent))
+from wlroots_library import WLROOTS_LIBRARY, WLROOTS_LINK  # noqa: E402
 
 import os
 from pathlib import Path
@@ -25,7 +28,7 @@ class FreshInputLifetimeTests(unittest.TestCase):
         cls.preload = work / "fresh-input.so"
         cls.client = work / "lifetime-client"
         cls.library = ROOT / "vendor/wlroots/build"
-        if not (cls.library / "libwlroots.so").is_file():
+        if not (cls.library / WLROOTS_LIBRARY).is_file():
             raise RuntimeError("build the pinned local wlroots before running lifetime tests")
         cflags = shlex.split(subprocess.check_output(
             ["pkg-config", "--cflags", "pixman-1", "wayland-server", "libdrm"], text=True))
@@ -40,7 +43,7 @@ class FreshInputLifetimeTests(unittest.TestCase):
         subprocess.run([*common, "-Wl,--export-dynamic",
                         str(ROOT / "tests/render_input_lifetime_client.c"),
                         "-o", str(cls.client), "-L", str(cls.library),
-                        "-lwlroots", *libs], check=True)
+                        WLROOTS_LINK, *libs], check=True)
 
     @classmethod
     def tearDownClass(cls):

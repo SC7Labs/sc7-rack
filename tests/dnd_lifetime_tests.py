@@ -6,6 +6,9 @@ links it with the local wlroots build. The vendor checkout is never changed.
 """
 
 from __future__ import annotations
+import sys as _sys
+_sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parent))
+from wlroots_library import WLROOTS_LIBRARY, WLROOTS_LINK  # noqa: E402
 
 import json
 import os
@@ -83,7 +86,7 @@ def compile_and_run(source: Path, harness: str, work: Path, entry: dict) -> str:
         str(REPO / "tests" / harness),
         f"-L{build}",
         f"-Wl,-rpath,{build}",
-        "-lwlroots", "-lwayland-client", "-lwayland-server", "-lpixman-1", "-ldrm", "-pthread",
+        WLROOTS_LINK, "-lwayland-client", "-lwayland-server", "-lpixman-1", "-ldrm", "-pthread",
         "-o", str(executable),
     ]
     result = subprocess.run(command, cwd=entry["directory"], capture_output=True, text=True)
@@ -102,7 +105,7 @@ def compile_and_run(source: Path, harness: str, work: Path, entry: dict) -> str:
 def main() -> int:
     build = VENDOR / "build"
     database = build / "compile_commands.json"
-    if not database.is_file() or not (build / "libwlroots.so.12").is_file():
+    if not database.is_file() or not (build / WLROOTS_LIBRARY).is_file():
         print("Build the local patched wlroots library before DnD lifetime tests.", file=sys.stderr)
         return 2
     run("git", "-C", str(VENDOR), "diff", "--quiet")

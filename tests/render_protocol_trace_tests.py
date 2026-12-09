@@ -1,5 +1,8 @@
 """Actual Wayland release events must not be inferred from internal signals."""
 from __future__ import annotations
+import sys as _sys
+_sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parent))
+from wlroots_library import WLROOTS_LIBRARY, WLROOTS_LINK  # noqa: E402
 
 import os
 from pathlib import Path
@@ -33,7 +36,7 @@ class RenderProtocolTraceTests(unittest.TestCase):
         subprocess.run([*common, "-Wl,--export-dynamic",
                         str(ROOT / "tests/render_protocol_trace_harness.c"),
                         "-o", str(cls.client), "-L", str(work), "-l:protocol-trace.so",
-                        "-L", str(cls.library), "-lwlroots", *libs, "-ldl"], check=True)
+                        "-L", str(cls.library), WLROOTS_LINK, *libs, "-ldl"], check=True)
 
     @classmethod
     def tearDownClass(cls):

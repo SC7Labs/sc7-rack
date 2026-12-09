@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Exercise repeated clipboard handoffs in an isolated nested Wayland Rack."""
 
+import sys as _sys
+_sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parent))
+from wlroots_library import WLROOTS_LIBRARY, WLROOTS_LINK  # noqa: E402
 import os
 from pathlib import Path
 import shutil
@@ -71,7 +74,7 @@ def stop_exact(process: subprocess.Popen) -> None:
 
 @unittest.skipUnless(
     all(shutil.which(name) for name in ("sway", "wl-copy", "wl-paste"))
-    and BRIDGE.is_file() and (WLROOTS_BUILD / "libwlroots.so.12").is_file()
+    and BRIDGE.is_file() and (WLROOTS_BUILD / WLROOTS_LIBRARY).is_file()
     and RACK_SWAY.is_file(),
     "Sway, wl-clipboard, bridge, and patched Rack builds required",
 )

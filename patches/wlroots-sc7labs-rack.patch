@@ -98,11 +98,13 @@ index 9a74e691..df4172e4 100644
  		wl->remote_display = remote_display;
 diff --git a/backend/wayland/dnd.c b/backend/wayland/dnd.c
 new file mode 100644
-index 00000000..d4f0bbb5
+index 00000000..5f4aed16
 --- /dev/null
 +++ b/backend/wayland/dnd.c
-@@ -0,0 +1,1156 @@
+@@ -0,0 +1,1158 @@
++#ifndef _POSIX_C_SOURCE
 +#define _POSIX_C_SOURCE 200809L
++#endif
 +#define _GNU_SOURCE
 +
 +#include <assert.h>
@@ -1620,7 +1622,7 @@ index 06d8224e..4128c9f7 100644
  	struct wlr_seat_client *seat_client;
  	struct wlr_surface *surface;
 diff --git a/types/data_device/wlr_drag.c b/types/data_device/wlr_drag.c
-index 6338a438..8c7ac0b0 100644
+index 6338a438..1dc43cd9 100644
 --- a/types/data_device/wlr_drag.c
 +++ b/types/data_device/wlr_drag.c
 @@ -9,6 +9,7 @@
@@ -1644,7 +1646,7 @@ index 6338a438..8c7ac0b0 100644
  			drag_drop(drag, time);
  		} else if (drag->source->impl->dnd_finish) {
  			// This will end the grab and free `drag`
-@@ -460,6 +460,59 @@ struct wlr_drag *wlr_drag_create(struct wlr_seat_client *seat_client,
+@@ -460,6 +460,63 @@ struct wlr_drag *wlr_drag_create(struct wlr_seat_client *seat_client,
  	return drag;
  }
  
@@ -1659,6 +1661,10 @@ index 6338a438..8c7ac0b0 100644
 +	wl_signal_init(&drag->events.motion);
 +	wl_signal_init(&drag->events.drop);
 +	wl_signal_init(&drag->events.destroy);
++
++	/* wlroots 0.18 tracks the focused surface's destruction; every focus change and drag_destroy() removes
++	 * this link, so the synthetic (host -> Rack) drag must initialize it exactly like wlr_drag_create(). */
++	wl_list_init(&drag->focus_destroy.link);
 +
 +	drag->seat = seat;
 +	drag->seat_client = NULL;
@@ -1704,7 +1710,7 @@ index 6338a438..8c7ac0b0 100644
  void wlr_seat_request_start_drag(struct wlr_seat *seat, struct wlr_drag *drag,
  		struct wlr_surface *origin, uint32_t serial) {
  	assert(drag->seat == seat);
-@@ -511,12 +564,29 @@ void wlr_seat_start_drag(struct wlr_seat *seat, struct wlr_drag *drag,
+@@ -511,12 +568,29 @@ void wlr_seat_start_drag(struct wlr_seat *seat, struct wlr_drag *drag,
  
  void wlr_seat_start_pointer_drag(struct wlr_seat *seat, struct wlr_drag *drag,
  		uint32_t serial) {
