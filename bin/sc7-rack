@@ -204,7 +204,12 @@ shopt -u nullglob
 
 # Prepend custom wlroots library build path
 WLROOTS_BUILD="$PROJECT_ROOT/vendor/wlroots/build"
-if [[ -d "$WLROOTS_BUILD" && -f "$WLROOTS_BUILD/libwlroots.so.12" ]]; then
+# The library name follows the pinned wlroots release (patches/WLROOTS_LIBRARY; 0.17 built libwlroots.so.12).
+WLROOTS_LIBRARY="libwlroots.so.12"
+if [[ -f "$PROJECT_ROOT/patches/WLROOTS_LIBRARY" ]]; then
+    WLROOTS_LIBRARY="$(tr -d '[:space:]' < "$PROJECT_ROOT/patches/WLROOTS_LIBRARY")"
+fi
+if [[ -d "$WLROOTS_BUILD" && -f "$WLROOTS_BUILD/$WLROOTS_LIBRARY" ]]; then
     export LD_LIBRARY_PATH="$WLROOTS_BUILD${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 fi
 
