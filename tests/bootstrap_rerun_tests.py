@@ -324,6 +324,8 @@ os.execv({real_git!r}, [{real_git!r}, *sys.argv[1:]])
         self.assertEqual(self.git("rev-parse", "sc7-retired-" + old_head[:12]).stdout.strip(), old_head)
         self.assertTrue((self.wlroots / "build/libwlroots-0.18.so").is_file())
         self.assertNotIn("blocked-network-git", "\n".join(self.commands()))   # the pin was present: no fetch
+        setups = [c for c in self.commands() if c.startswith("meson ")]
+        self.assertTrue(setups and all("-Dxwayland=disabled -Dbackends=" in c for c in setups), setups)
 
     def test_older_generation_on_the_retired_base_also_moves(self) -> None:
         self.commit_input_patch()

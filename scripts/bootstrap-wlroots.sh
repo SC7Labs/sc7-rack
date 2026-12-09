@@ -310,6 +310,14 @@ if [[ -f "$LIBRARY_FILE" ]]; then
     [[ "$WLROOTS_LIBRARY" =~ ^libwlroots[-.0-9a-z]*\.so[.0-9]*$ ]] || die "WLROOTS_LIBRARY is invalid"
 fi
 BUILT_LIB="$BUILD_DIR/$WLROOTS_LIBRARY"
+# The Rack is a nested compositor: only the Wayland and headless backends, no Xwayland (config/config disables it and
+# util/stubs.c stands in for the rest). From wlroots 0.18 Meson accepts an explicit empty backend list; pinning it keeps
+# the build independent of which -dev packages happen to be installed (an X11 or Xwayland build would also collide
+# with the stubs). wlroots 0.17.4 rejects -Dbackends=wayland, so it keeps its auto-detected configuration.
+MESON_OPTIONS=(--buildtype=release -Dexamples=false -Drenderers=gles2 -Dallocators=gbm)
+if [[ "$WLROOTS_LIBRARY" != "libwlroots.so.12" ]]; then
+    MESON_OPTIONS+=(-Dxwayland=disabled -Dbackends=)
+fi
 BUILT_PATCH_ID_FILE="$BUILD_DIR/.sc7-patch-id"
 if [[ "$FORCE_REBUILD" == "false" && -f "$BUILT_LIB" ]]; then
     [[ -d "$WLROOTS_DIR/.git" ]] \
@@ -413,10 +421,7 @@ if [[ ! -f "$BUILD_DIR/build.ninja" ]]; then
     # Do NOT pass -Dbackends=wayland — that value is not valid in 0.17.4.
     # Do NOT pass --prefix=/usr — build stays local, never installed system-wide.
     if ! meson setup \
-        --buildtype=release \
-        -Dexamples=false \
-        -Drenderers=gles2 \
-        -Dallocators=gbm \
+        "${MESON_OPTIONS[@]}" \
         "$BUILD_DIR" \
         "$WLROOTS_DIR"; then
         # A prior interrupted setup may leave Meson metadata without a build
@@ -430,8 +435,7 @@ if [[ ! -f "$BUILD_DIR/build.ninja" ]]; then
         [[ -d "$BUILD_DIR/meson-private" ]] \
             || die "meson setup did not create build.ninja"
         info "Recovering incomplete Meson configuration..."
-        meson setup --wipe --buildtype=release -Dexamples=false \
-            -Drenderers=gles2 -Dallocators=gbm \
+        meson setup --wipe "${MESON_OPTIONS[@]}" \
             "$BUILD_DIR" "$WLROOTS_DIR" \
             || die "meson setup failed after recovering incomplete build"
     fi
@@ -443,8 +447,7 @@ else
     # generated Meson output for every rebuild so newly installed EGL/GBM/
     # GLES2 packages are probed afresh. The patched source is preserved.
     info "Refreshing wlroots Meson configuration with fresh dependency probes..."
-    meson setup --wipe --buildtype=release -Dexamples=false \
-        -Drenderers=gles2 -Dallocators=gbm "$BUILD_DIR" "$WLROOTS_DIR" \
+    meson setup --wipe "${MESON_OPTIONS[@]}" "$BUILD_DIR" "$WLROOTS_DIR" \
         || die "meson setup failed while refreshing renderer features"
 fi
 
