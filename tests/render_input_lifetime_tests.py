@@ -34,7 +34,7 @@ class FreshInputLifetimeTests(unittest.TestCase):
             ["pkg-config", "--cflags", "pixman-1", "wayland-server", "libdrm"], text=True))
         libs = shlex.split(subprocess.check_output(
             ["pkg-config", "--libs", "pixman-1", "wayland-server"], text=True))
-        common = ["cc", "-std=gnu11", "-O2", "-Wall", "-Wextra", "-Werror",
+        common = ["cc", "-std=gnu11", "-O2", "-Wall", "-Wextra", "-Werror", "-DWLR_PRIVATE=",
                   "-DWLR_USE_UNSTABLE", "-I", str(ROOT / "vendor/wlroots/include"),
                   "-I", str(ROOT / "vendor/wlroots/build/include"), *cflags]
         subprocess.run([*common, "-fPIC", "-shared",
