@@ -30,6 +30,12 @@
 #include "render_protocol_trace.h"
 #include "render_hold_input.h"
 
+/* wlroots 0.18: a GLES2 texture imported from a buffer points at a wlr_gles2_buffer, which holds the source
+ * wlr_buffer and its EGLImage (0.17 kept both on the texture). */
+#define SC7_GLES_SOURCE(gles) ((gles) && (gles)->buffer ? (gles)->buffer->buffer : NULL)
+#define SC7_GLES_IMAGE(gles) ((gles) && (gles)->buffer ? (void *)(gles)->buffer->image : NULL)
+
+
 static FILE *trace_file(void);
 static uint64_t now_us(void);
 
@@ -64,9 +70,10 @@ static void renderer_destroy_held_inputs(struct wl_listener *listener, void *dat
             wlr_renderer_is_gles2(held_renderer)) {
         struct wlr_gles2_renderer *gles = (void *)held_renderer;
         struct wlr_egl_context saved;
-        wlr_egl_save_context(&saved);
-        if (wlr_egl_make_current(gles->egl)) { finish_held_inputs(); }
-        wlr_egl_restore_context(&saved);
+        if (wlr_egl_make_current(gles->egl, &saved)) {   /* 0.18 saves the previous context itself */
+            finish_held_inputs();
+            wlr_egl_restore_context(&saved);
+        }
     }
     wl_list_remove(&held_renderer_destroy.link);
     held_renderer = NULL;
@@ -441,7 +448,7 @@ static void sampled_surface_destroy(struct wl_listener *listener, void *data) {
 
 static struct wlr_buffer *sampled_texture_source(struct wlr_texture *texture) {
     if (texture && wlr_texture_is_gles2(texture)) {
-        return ((struct wlr_gles2_texture *)texture)->buffer;
+        return SC7_GLES_SOURCE((struct wlr_gles2_texture *)texture);
     }
     if (texture && wlr_texture_is_pixman(texture)) {
         return ((struct wlr_pixman_texture *)texture)->buffer;
@@ -563,7 +570,7 @@ static void capture_sampled_input(struct wlr_texture *texture) {
             (void *)protocol_identity.source, (void *)source, generation,
             kind, texture->width, texture->height, format, dma.modifier, dma.n_planes,
             dma.stride[0], dma.offset[0], (void *)texture, gles ? gles->tex : 0,
-            gles ? (void *)gles->image : NULL, identity ? "surface-and-source" : "source-only",
+            SC7_GLES_IMAGE(gles), identity ? "surface-and-source" : "source-only",
             raw_ok, raw_reason, raw_ok ? raw_path : "<none>", gl_status, reason,
             gl_status == SC7_RENDER_INPUT_CAPTURE_OK ? gl_path : "<none>");
     }
@@ -597,7 +604,7 @@ struct wlr_texture *wlr_surface_get_texture(struct wlr_surface *surface) {
         void *image = NULL;
         if (texture && wlr_texture_is_gles2(texture)) {
             struct wlr_gles2_texture *gles = (void *)texture;
-            gl_texture = gles->tex; gl_target = gles->target; image = gles->image;
+            gl_texture = gles->tex; gl_target = gles->target; image = (EGLImageKHR)SC7_GLES_IMAGE(gles);
         }
         fprintf(file, "%" PRIu64 " input surface=%p resource=%u pid=%ld"
             " cached_source=%p cached_generation=%" PRIu64 " cached_kind=%s size=%dx%d"
@@ -648,7 +655,7 @@ void wlr_render_pass_add_texture(struct wlr_render_pass *pass,
     struct wlr_texture *texture = options->texture;
     struct wlr_gles2_texture *gles = texture && wlr_texture_is_gles2(texture)
         ? (void *)texture : NULL;
-    uint64_t generation = watch_buffer(gles ? gles->buffer : NULL);
+    uint64_t generation = watch_buffer(SC7_GLES_SOURCE(gles));
     struct wlr_box destination;
     wlr_render_texture_options_get_dst_box(options, &destination);
     FILE *file = trace_file();
@@ -657,9 +664,9 @@ void wlr_render_pass_add_texture(struct wlr_render_pass *pass,
             " pass=%p texture=%p source=%p generation=%" PRIu64
             " gl_texture=%u gl_target=0x%x egl_image=%p dst=%d,%d,%d,%d\n",
             now_us(), render_frame + 1, (void *)pass, (void *)texture,
-            gles ? (void *)gles->buffer : NULL, generation,
+            (void *)SC7_GLES_SOURCE(gles), generation,
             gles ? gles->tex : 0, gles ? gles->target : 0,
-            gles ? (void *)gles->image : NULL, destination.x, destination.y,
+            SC7_GLES_IMAGE(gles), destination.x, destination.y,
             destination.width, destination.height);
     }
     if (pass == active_pass) {
@@ -667,7 +674,7 @@ void wlr_render_pass_add_texture(struct wlr_render_pass *pass,
             const char *mode = getenv("SC7_RENDER_EXPERIMENT");
             if (mode && strcmp(mode, "hold-input") == 0) {
                 watch_held_renderer(active_renderer);
-                sc7_render_hold_input(gles->buffer);
+                sc7_render_hold_input(SC7_GLES_SOURCE(gles));
             }
         }
         capture_sampled_input(texture);

@@ -401,6 +401,10 @@ static void observe_upload(struct wlr_renderer *renderer) {
 int main(int argc, char **argv) {
     assert(argc == 2);
     struct wlr_renderer renderer = {.impl = &renderer_impl};
+    /* wlroots 0.18 client buffers subscribe to the renderer's destroy signal: initialize the signals every
+     * real renderer has (wlr_renderer_init() would also require render-pass hooks this fake does not need). */
+    wl_signal_init(&renderer.events.destroy);
+    wl_signal_init(&renderer.events.lost);
     if (!strcmp(argv[1], "success")) { success(&renderer); }
     else if (!strcmp(argv[1], "failure")) { failure(&renderer); }
     else if (!strcmp(argv[1], "repeated")) { repeated(&renderer); }
