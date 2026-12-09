@@ -7,6 +7,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <time.h>
 #include <string.h>
 #include <sys/mman.h>
 #include <unistd.h>
@@ -618,13 +619,25 @@ int main(int argc, char **argv) {
 
     int parent_origin_x = -1;
     int parent_origin_y = -1;
-    for (int y = 40; y < app.output_height && parent_origin_x < 0; y += 80) {
-        for (int x = 40; x < app.output_width; x += 80) {
-            move_pointer(&app, x, y, 1);
-            if (app.focused_surface == app.parent_surface) {
-                parent_origin_x = x - (int)app.pointer_x;
-                parent_origin_y = y - (int)app.pointer_y;
-                break;
+    /* Sway 1.10 places a new view once its map transaction completes, after the client's configure round trip,
+     * so the first scan can precede placement. Rescan until the parent is pointer-reachable (bounded, ~2 s). */
+    for (int attempt = 0; attempt < 40 && parent_origin_x < 0; attempt++) {
+        if (attempt) {
+            struct timespec pause = {.tv_sec = 0, .tv_nsec = 50 * 1000 * 1000};
+            nanosleep(&pause, NULL);
+            if (wl_display_roundtrip(app.display) < 0) {
+                fprintf(stderr, "Wayland disconnected awaiting parent placement\n");
+                return 1;
+            }
+        }
+        for (int y = 40; y < app.output_height && parent_origin_x < 0; y += 80) {
+            for (int x = 40; x < app.output_width; x += 80) {
+                move_pointer(&app, x, y, 1);
+                if (app.focused_surface == app.parent_surface) {
+                    parent_origin_x = x - (int)app.pointer_x;
+                    parent_origin_y = y - (int)app.pointer_y;
+                    break;
+                }
             }
         }
     }
