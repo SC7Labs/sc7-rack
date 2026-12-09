@@ -1,5 +1,5 @@
 diff --git a/backend/wayland/backend.c b/backend/wayland/backend.c
-index ff95a7b4..ac9d1cf9 100644
+index 14a783b6..06b11e53 100644
 --- a/backend/wayland/backend.c
 +++ b/backend/wayland/backend.c
 @@ -52,6 +52,35 @@ struct wlr_wl_backend *get_wl_backend_from_backend(struct wlr_backend *wlr_backe
@@ -38,7 +38,7 @@ index ff95a7b4..ac9d1cf9 100644
  static int dispatch_events(int fd, uint32_t mask, void *data) {
  	struct wlr_wl_backend *wl = data;
  
-@@ -415,6 +444,17 @@ static void registry_global(void *data, struct wl_registry *registry,
+@@ -419,6 +448,17 @@ static void registry_global(void *data, struct wl_registry *registry,
  	} else if (strcmp(iface, wp_linux_drm_syncobj_manager_v1_interface.name) == 0) {
  		wl->drm_syncobj_manager_v1 = wl_registry_bind(registry, name,
  			&wp_linux_drm_syncobj_manager_v1_interface, 1);
@@ -56,7 +56,7 @@ index ff95a7b4..ac9d1cf9 100644
  	}
  }
  
-@@ -549,6 +589,12 @@ static void backend_destroy(struct wlr_backend *backend) {
+@@ -553,6 +593,12 @@ static void backend_destroy(struct wlr_backend *backend) {
  	if (wl->viewporter) {
  		wp_viewporter_destroy(wl->viewporter);
  	}
@@ -69,7 +69,7 @@ index ff95a7b4..ac9d1cf9 100644
  	free(wl->drm_render_name);
  	free(wl->activation_token);
  	xdg_wm_base_destroy(wl->xdg_wm_base);
-@@ -599,6 +645,13 @@ struct wlr_backend *wlr_wl_backend_create(struct wl_event_loop *loop,
+@@ -603,6 +649,13 @@ struct wlr_backend *wlr_wl_backend_create(struct wl_event_loop *loop,
  	wl_list_init(&wl->seats);
  	wl_list_init(&wl->buffers);
  	wl_list_init(&wl->drm_syncobj_timelines);
@@ -1495,7 +1495,7 @@ index b61e32cd..4fd0336e 100644
  	struct wlr_wl_output *output;
  	wl_list_for_each(output, &backend->outputs, link) {
 diff --git a/backend/wayland/seat.c b/backend/wayland/seat.c
-index a66357bf..46ac4bbc 100644
+index f178d9ba..44169f28 100644
 --- a/backend/wayland/seat.c
 +++ b/backend/wayland/seat.c
 @@ -270,10 +270,17 @@ bool create_wl_seat(struct wl_seat *wl_seat, struct wlr_wl_backend *wl,
@@ -1592,10 +1592,10 @@ index 99aff428..dab42f3e 100644
 +
  #endif
 diff --git a/include/wlr/types/wlr_seat.h b/include/wlr/types/wlr_seat.h
-index 74b4341d..aa0ab8d4 100644
+index 670b4458..58b1b759 100644
 --- a/include/wlr/types/wlr_seat.h
 +++ b/include/wlr/types/wlr_seat.h
-@@ -310,8 +310,12 @@ struct wlr_seat {
+@@ -312,8 +312,12 @@ struct wlr_seat {
  		struct wl_listener primary_selection_source_destroy;
  		struct wl_listener drag_source_destroy;
  	} WLR_PRIVATE;
@@ -1609,7 +1609,7 @@ index 74b4341d..aa0ab8d4 100644
  	struct wlr_seat_client *seat_client;
  	struct wlr_surface *surface;
 diff --git a/types/data_device/wlr_drag.c b/types/data_device/wlr_drag.c
-index b780eeda..5c0c57a4 100644
+index df706ca3..31b770ab 100644
 --- a/types/data_device/wlr_drag.c
 +++ b/types/data_device/wlr_drag.c
 @@ -9,6 +9,7 @@
@@ -1633,7 +1633,7 @@ index b780eeda..5c0c57a4 100644
  			drag_drop(drag, time);
  		} else if (drag->source->impl->dnd_finish) {
  			// This will end the grab and free `drag`
-@@ -469,6 +469,63 @@ struct wlr_drag *wlr_drag_create(struct wlr_seat_client *seat_client,
+@@ -489,6 +489,63 @@ struct wlr_drag *wlr_drag_create(struct wlr_seat_client *seat_client,
  	return drag;
  }
  
@@ -1697,7 +1697,7 @@ index b780eeda..5c0c57a4 100644
  void wlr_seat_request_start_drag(struct wlr_seat *seat, struct wlr_drag *drag,
  		struct wlr_surface *origin, uint32_t serial) {
  	assert(drag->seat == seat);
-@@ -520,12 +577,29 @@ void wlr_seat_start_drag(struct wlr_seat *seat, struct wlr_drag *drag,
+@@ -540,12 +597,29 @@ void wlr_seat_start_drag(struct wlr_seat *seat, struct wlr_drag *drag,
  
  void wlr_seat_start_pointer_drag(struct wlr_seat *seat, struct wlr_drag *drag,
  		uint32_t serial) {
@@ -1790,13 +1790,13 @@ index 015a57b5..76789f90 100644
  }
  
 diff --git a/util/meson.build b/util/meson.build
-index fbdd54bb..4b52e514 100644
+index 7d3f39d2..33279082 100644
 --- a/util/meson.build
 +++ b/util/meson.build
-@@ -14,4 +14,5 @@ wlr_files += files(
- 	'token.c',
+@@ -17,4 +17,5 @@ wlr_files += files(
  	'transform.c',
  	'utf8.c',
+ 	'version.c',
 +	'stubs.c',
  )
 diff --git a/util/stubs.c b/util/stubs.c
@@ -1837,15 +1837,3 @@ index 00000000..9feb83b6
 +void wlr_xwayland_surface_set_maximized(void *s, bool m) { (void)s; (void)m; }
 +void wlr_xwayland_surface_set_minimized(void *s, bool m) { (void)s; (void)m; }
 +void *wlr_xwayland_surface_try_from_wlr_surface(void *s) { (void)s; return NULL; }
-diff --git a/xwayland/xwm.c b/xwayland/xwm.c
-index 3caf335e..7e8f06dd 100644
---- a/xwayland/xwm.c
-+++ b/xwayland/xwm.c
-@@ -660,6 +660,7 @@ static void read_surface_class(struct wlr_xwm *xwm,
- 	if (len > 0 && instance_len < len) {
- 		surface->instance = strndup(class, instance_len);
- 		class += instance_len + 1;
-+		len -= instance_len + 1;
- 	} else {
- 		surface->instance = NULL;
- 	}

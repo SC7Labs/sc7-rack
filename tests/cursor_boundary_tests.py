@@ -39,13 +39,14 @@ def build_client(work: Path, previous_dnd: Path | None = None) -> Path:
     command = [
         "cc", "-std=gnu11", "-O2", "-Wall", "-Wextra", "-Werror",
         "-Wno-unused-parameter", "-ffunction-sections", "-fdata-sections",
-        "-DWLR_USE_UNSTABLE", *flags,
+        "-DWLR_USE_UNSTABLE", "-DWLR_PRIVATE=", *flags,   # compiles wlroots internals, as its build does
         *(f"-I{path}" for path in (
             WLROOTS, WLROOTS / "include", BUILD, BUILD / "include",
             BUILD / "protocol")),
         *pkg_config("--cflags", "wayland-client", "wayland-server",
                     "pixman-1", "libdrm"),
-        str(CLIENT), f"-L{BUILD}", f"-Wl,-rpath,{BUILD}",
+        str(CLIENT), *[str(x) for x in [BUILD / "protocol/linux-drm-syncobj-v1-protocol.c"] if x.is_file()],
+        f"-L{BUILD}", f"-Wl,-rpath,{BUILD}",
         "-Wl,--gc-sections", WLROOTS_LINK,
         *pkg_config("--libs", "wayland-client", "wayland-server",
                     "pixman-1", "libdrm"),

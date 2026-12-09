@@ -1,9 +1,9 @@
 diff --git a/sway/server.c b/sway/server.c
-index e8a6ce64..126810f4 100644
+index 8fe79c06..bcc32324 100644
 --- a/sway/server.c
 +++ b/sway/server.c
-@@ -124,8 +124,20 @@ static bool is_privileged(const struct wl_global *global) {
- 		global == server.xdg_output_manager_v1->global;
+@@ -130,8 +130,20 @@ static bool is_privileged(const struct wl_global *global) {
+ 		global == server.workspace_manager_v1->global;
  }
  
 +// Rack v0.1 uses SHM for nested client inputs. Keep GLES2 rendering and the
@@ -23,11 +23,11 @@ index e8a6ce64..126810f4 100644
  #if WLR_HAS_XWAYLAND
  	struct wlr_xwayland *xwayland = server.xwayland.wlr_xwayland;
  	if (xwayland && global == xwayland->shell_v1->global) {
-@@ -260,6 +272,7 @@ bool server_init(struct sway_server *server) {
+@@ -283,6 +295,7 @@ bool server_init(struct sway_server *server) {
  	wl_signal_add(&server->renderer->events.lost, &server->renderer_lost);
  
  	wlr_renderer_init_wl_shm(server->renderer, server->wl_display);
 +	sway_log(SWAY_INFO, "Rack client buffers: SHM; linux-dmabuf/wl_drm hidden; output renderer unchanged");
  
- 	if (wlr_renderer_get_texture_formats(server->renderer, WLR_BUFFER_CAP_DMABUF) != NULL) {
- 		server->linux_dmabuf_v1 = wlr_linux_dmabuf_v1_create_with_renderer(
+ 	if (wlr_renderer_get_drm_fd(server->renderer) >= 0 &&
+ 			wlr_renderer_get_texture_formats(server->renderer, WLR_BUFFER_CAP_DMABUF) != NULL) {
