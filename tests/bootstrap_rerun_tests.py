@@ -186,7 +186,9 @@ with open(os.environ['SC7_TEST_COMMAND_LOG'], 'a', encoding='utf-8') as log:
 build = Path(sys.argv[sys.argv.index('-C') + 1])
 if os.getenv('SC7_TEST_NINJA_FAIL'):
     sys.exit(2)
-(build / 'libwlroots.so.12').write_text(
+name_file = build.parent.parent.parent / 'patches/WLROOTS_LIBRARY'
+name = name_file.read_text(encoding='utf-8').strip() if name_file.exists() else 'libwlroots.so.12'
+(build / name).write_text(
     'valid-symbol full-renderer\\n' if not os.getenv('SC7_TEST_RENDERERLESS_BUILD')
     else 'valid-symbol\\n', encoding='utf-8')
 """,
@@ -285,6 +287,66 @@ os.execv({real_git!r}, [{real_git!r}, *sys.argv[1:]])
         for name in ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME",
                      "GIT_COMMITTER_EMAIL", "EMAIL"):
             self.env.pop(name, None)
+
+    def prepare_base_upgrade(self) -> str:
+        """Model an upstream base upgrade: the old pin becomes the retired base, a new upstream base (not a
+        descendant of the old one, like wlroots 0.18.3 and 0.17.4) is pinned with its own patch and library name."""
+        retired_patch = (self.patches / "wlroots-sc7labs-rack.patch").read_text(encoding="utf-8")
+        retired_id = subprocess.run(["git", "patch-id", "--stable"], input=retired_patch,
+                                    capture_output=True, text=True, check=True).stdout.split()[0]
+        (self.patches / "WLROOTS_RETIRED_BASE_REVISION").write_text(self.base_sha + "\n", encoding="utf-8")
+        (self.patches / "WLROOTS_RETIRED_PATCH_ID").write_text(retired_id + "\n", encoding="utf-8")
+        (self.patches / "WLROOTS_LIBRARY").write_text("libwlroots-0.18.so\n", encoding="utf-8")
+        head = self.git("rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+        self.git("checkout", "-q", "--orphan", "upstream-0.18")
+        (self.wlroots / "backend.txt").write_text("upstream 0.18\n", encoding="utf-8")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "upstream 0.18 base")
+        new_base = self.git("rev-parse", "HEAD").stdout.strip()
+        (self.wlroots / "backend.txt").write_text("upstream 0.18\nSC7 0.18 transport\n", encoding="utf-8")
+        (self.patches / "wlroots-sc7labs-rack.patch").write_text(
+            self.git("diff", "--", "backend.txt").stdout, encoding="utf-8")
+        self.git("checkout", "--", "backend.txt")
+        self.git("checkout", "-q", head)
+        (self.patches / "WLROOTS_BASE_REVISION").write_text(new_base + "\n", encoding="utf-8")
+        (self.wlroots / "build").mkdir(exist_ok=True)
+        (self.wlroots / "build/libwlroots.so.12").write_text("valid-symbol full-renderer\n", encoding="utf-8")
+        (self.wlroots / "build/.sc7-patch-id").write_text(retired_id + "\n", encoding="utf-8")
+        return new_base
+
+    def test_authentic_checkout_moves_from_the_retired_base_and_keeps_the_old_source(self) -> None:
+        old_head = self.commit_patch()
+        new_base = self.prepare_base_upgrade()
+        result = self.run_bootstrap()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.git("rev-parse", "HEAD~1").stdout.strip(), new_base)
+        self.assertEqual((self.wlroots / "backend.txt").read_text(encoding="utf-8"), "upstream 0.18\nSC7 0.18 transport\n")
+        self.assertEqual(self.git("rev-parse", "sc7-retired-" + old_head[:12]).stdout.strip(), old_head)
+        self.assertTrue((self.wlroots / "build/libwlroots-0.18.so").is_file())
+        self.assertNotIn("blocked-network-git", "\n".join(self.commands()))   # the pin was present: no fetch
+
+    def test_older_generation_on_the_retired_base_also_moves(self) -> None:
+        self.commit_input_patch()
+        self.prepare_base_upgrade()
+        result = self.run_bootstrap()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("SC7 0.18 transport", (self.wlroots / "backend.txt").read_text(encoding="utf-8"))
+
+    def test_base_upgrade_refuses_uncommitted_work_and_unrelated_changes(self) -> None:
+        self.commit_patch()
+        self.prepare_base_upgrade()
+        (self.wlroots / "backend.txt").write_text("owner edit\n", encoding="utf-8")
+        result = self.run_bootstrap()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("uncommitted", result.stderr)
+        self.assertEqual((self.wlroots / "backend.txt").read_text(encoding="utf-8"), "owner edit\n")
+        self.git("checkout", "--", "backend.txt")
+        (self.wlroots / "backend.txt").write_text("unrelated descendant\n", encoding="utf-8")
+        self.git("commit", "-qam", "unrelated")
+        result = self.run_bootstrap()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("do not match a supported SC7Labs patch", result.stderr)
+        self.assertFalse((self.wlroots / "build/libwlroots-0.18.so").exists())
 
     def test_fresh_user_needs_no_git_identity_or_signing_setup(self) -> None:
         self.remove_git_identity()

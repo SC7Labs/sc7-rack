@@ -8,7 +8,7 @@
 #   2. Clones official wlroots if vendor/wlroots is absent or incomplete
 #   3. Verifies a pinned-base, supported older-patch, or current checkout
 #   4. Applies the full patch on a fresh checkout, or authenticated upgrades
-#   5. Builds libwlroots.so.12 into vendor/wlroots/build/
+#   5. Builds the wlroots library named in patches/WLROOTS_LIBRARY into vendor/wlroots/build/
 #   6. Verifies the built library has the DnD, Wayland, Pixman, EGL, GLES2,
 #      and GBM capabilities Rack needs
 #
@@ -46,6 +46,11 @@ POINTER_MIGRATION_PATCH_FILE="$REPO_ROOT/patches/wlroots-pointer-release-fix.pat
 LEGACY_PATCH_ID_FILE="$REPO_ROOT/patches/WLROOTS_LEGACY_PATCH_ID"
 DND_MIGRATION_PATCH_FILE="$REPO_ROOT/patches/wlroots-dnd-lifetime-fix.patch"
 BASE_REV_FILE="$REPO_ROOT/patches/WLROOTS_BASE_REVISION"
+# Upstream base upgrades: an authentic checkout of the previous pinned base (any of its supported patch generations)
+# is preserved under a tag and moved to the new pin, then patched fresh. The library name follows the wlroots release.
+RETIRED_BASE_FILE="$REPO_ROOT/patches/WLROOTS_RETIRED_BASE_REVISION"
+RETIRED_PATCH_ID_FILE="$REPO_ROOT/patches/WLROOTS_RETIRED_PATCH_ID"
+LIBRARY_FILE="$REPO_ROOT/patches/WLROOTS_LIBRARY"
 UPSTREAM_URL="https://gitlab.freedesktop.org/wlroots/wlroots.git"
 
 FORCE_REBUILD=false
@@ -119,6 +124,39 @@ verify_patched_source() {
          "$SOURCE_PATCH_ID" == "$PREVIOUS_PATCH_ID" ||
          "$SOURCE_PATCH_ID" == "$LEGACY_PATCH_ID" ) ]] \
         || die "wlroots changes do not match a supported SC7Labs patch"
+}
+
+move_retired_base_source() {
+    # -> 0 when the checkout was moved from the retired base to the pinned base, 1 when there is nothing to move.
+    local retired retired_id head actual_id
+    [[ -f "$RETIRED_BASE_FILE" && -f "$RETIRED_PATCH_ID_FILE" ]] || return 1
+    retired="$(tr -d '[:space:]' < "$RETIRED_BASE_FILE")"
+    retired_id="$(tr -d '[:space:]' < "$RETIRED_PATCH_ID_FILE")"
+    [[ "$retired" =~ ^[0-9a-f]{40}$ && "$retired_id" =~ ^[0-9a-f]{40}$ ]] || die "Retired wlroots base metadata is invalid"
+    head="$(git -C "$WLROOTS_DIR" rev-parse HEAD 2>/dev/null)" || return 1
+    git -C "$WLROOTS_DIR" merge-base --is-ancestor "$PINNED_SHA" "$head" 2>/dev/null && return 1
+    git -C "$WLROOTS_DIR" merge-base --is-ancestor "$retired" "$head" 2>/dev/null || return 1
+    git -C "$WLROOTS_DIR" diff --quiet && git -C "$WLROOTS_DIR" diff --cached --quiet \
+        || die "wlroots has uncommitted tracked source changes; the base upgrade preserves owner work and stops"
+    if [[ "$head" == "$retired" ]]; then
+        actual_id=""
+    else
+        actual_id="$(git -C "$WLROOTS_DIR" diff --binary "$retired" "$head" | git patch-id --stable | awk '{print $1}')"
+        [[ "$actual_id" == "$retired_id" || "$actual_id" == "$CURSOR_PATCH_ID" || "$actual_id" == "$INPUT_PATCH_ID" ||
+           "$actual_id" == "$PREVIOUS_PATCH_ID" || "$actual_id" == "$LEGACY_PATCH_ID" ]] \
+            || die "wlroots changes on the retired base do not match a supported SC7Labs patch"
+    fi
+    info "Moving the authentic wlroots source from the retired base ${retired:0:12} to $PINNED_SHA..."
+    git -C "$WLROOTS_DIR" tag -f "sc7-retired-${head:0:12}" "$head" >/dev/null \
+        || die "Could not preserve the retired wlroots source"
+    if ! git -C "$WLROOTS_DIR" cat-file -e "$PINNED_SHA^{commit}" 2>/dev/null; then
+        git -C "$WLROOTS_DIR" fetch --depth=1 origin "$PINNED_SHA" \
+            || die "Could not fetch pinned SHA $PINNED_SHA from upstream"
+    fi
+    git -C "$WLROOTS_DIR" checkout -q -B working-dnd-transport "$PINNED_SHA" \
+        || die "Could not check out the new pinned base"
+    rm -f -- "$BUILD_DIR/.sc7-patch-id"
+    info "Previous source kept as tag sc7-retired-${head:0:12}."
 }
 
 apply_authenticated_migration() {
@@ -266,7 +304,12 @@ LEGACY_PATCH_ID="$(tr -d '[:space:]' < "$LEGACY_PATCH_ID_FILE")"
 
 # ─── Step 1: Check build cache (skip if already done and not forced) ──────────
 
-BUILT_LIB="$BUILD_DIR/libwlroots.so.12"
+WLROOTS_LIBRARY="libwlroots.so.12"
+if [[ -f "$LIBRARY_FILE" ]]; then
+    WLROOTS_LIBRARY="$(tr -d '[:space:]' < "$LIBRARY_FILE")"
+    [[ "$WLROOTS_LIBRARY" =~ ^libwlroots[-.0-9a-z]*\.so[.0-9]*$ ]] || die "WLROOTS_LIBRARY is invalid"
+fi
+BUILT_LIB="$BUILD_DIR/$WLROOTS_LIBRARY"
 BUILT_PATCH_ID_FILE="$BUILD_DIR/.sc7-patch-id"
 if [[ "$FORCE_REBUILD" == "false" && -f "$BUILT_LIB" ]]; then
     [[ -d "$WLROOTS_DIR/.git" ]] \
@@ -323,6 +366,8 @@ if [[ ! -d "$WLROOTS_DIR/.git" ]]; then
 fi
 
 # ─── Step 3: Verify HEAD matches pinned SHA before patching ──────────────────
+
+move_retired_base_source || true
 
 CURRENT_HEAD="$(git -C "$WLROOTS_DIR" rev-parse HEAD)"
 CURRENT_BRANCH="$(git -C "$WLROOTS_DIR" rev-parse --abbrev-ref HEAD 2>/dev/null || echo "detached")"
