@@ -1,21 +1,8 @@
-diff --git a/backend/libinput/switch.c b/backend/libinput/switch.c
-index abeec86d..9c52e7e5 100644
---- a/backend/libinput/switch.c
-+++ b/backend/libinput/switch.c
-@@ -36,6 +36,8 @@ void handle_switch_toggle(struct libinput_event *event,
- 	case LIBINPUT_SWITCH_TABLET_MODE:
- 		wlr_event.switch_type = WLR_SWITCH_TYPE_TABLET_MODE;
- 		break;
-+	default:	/* SC7 Rack: a switch newer libinput reports (e.g. keypad slide) that 0.18 cannot express */
-+		return;
- 	}
- 	switch (libinput_event_switch_get_switch_state(sevent)) {
- 	case LIBINPUT_SWITCH_STATE_OFF:
 diff --git a/backend/wayland/backend.c b/backend/wayland/backend.c
-index 9a74e691..df4172e4 100644
+index ff95a7b4..ac9d1cf9 100644
 --- a/backend/wayland/backend.c
 +++ b/backend/wayland/backend.c
-@@ -51,6 +51,35 @@ struct wlr_wl_backend *get_wl_backend_from_backend(struct wlr_backend *wlr_backe
+@@ -52,6 +52,35 @@ struct wlr_wl_backend *get_wl_backend_from_backend(struct wlr_backend *wlr_backe
  	return backend;
  }
  
@@ -51,10 +38,10 @@ index 9a74e691..df4172e4 100644
  static int dispatch_events(int fd, uint32_t mask, void *data) {
  	struct wlr_wl_backend *wl = data;
  
-@@ -411,6 +440,17 @@ static void registry_global(void *data, struct wl_registry *registry,
- 	} else if (strcmp(iface, wp_viewporter_interface.name) == 0) {
- 		wl->viewporter = wl_registry_bind(registry, name,
- 			&wp_viewporter_interface, 1);
+@@ -415,6 +444,17 @@ static void registry_global(void *data, struct wl_registry *registry,
+ 	} else if (strcmp(iface, wp_linux_drm_syncobj_manager_v1_interface.name) == 0) {
+ 		wl->drm_syncobj_manager_v1 = wl_registry_bind(registry, name,
+ 			&wp_linux_drm_syncobj_manager_v1_interface, 1);
 +	} else if (strcmp(iface, wl_data_device_manager_interface.name) == 0) {
 +		uint32_t target_version = version < 3 ? version : 3;
 +		wl->data_device_manager = wl_registry_bind(registry, name,
@@ -69,7 +56,7 @@ index 9a74e691..df4172e4 100644
  	}
  }
  
-@@ -537,6 +577,12 @@ static void backend_destroy(struct wlr_backend *backend) {
+@@ -549,6 +589,12 @@ static void backend_destroy(struct wlr_backend *backend) {
  	if (wl->viewporter) {
  		wp_viewporter_destroy(wl->viewporter);
  	}
@@ -82,10 +69,10 @@ index 9a74e691..df4172e4 100644
  	free(wl->drm_render_name);
  	free(wl->activation_token);
  	xdg_wm_base_destroy(wl->xdg_wm_base);
-@@ -592,6 +638,13 @@ struct wlr_backend *wlr_wl_backend_create(struct wl_event_loop *loop,
- 	wl_list_init(&wl->outputs);
+@@ -599,6 +645,13 @@ struct wlr_backend *wlr_wl_backend_create(struct wl_event_loop *loop,
  	wl_list_init(&wl->seats);
  	wl_list_init(&wl->buffers);
+ 	wl_list_init(&wl->drm_syncobj_timelines);
 +	wl_list_init(&wl->dnd_offers);
 +
 +	if (!all_wl_backends_initialized) {
@@ -1261,10 +1248,10 @@ index 00000000..5f4aed16
 +	}
 +}
 diff --git a/backend/wayland/meson.build b/backend/wayland/meson.build
-index fcf9fdd8..d50b8547 100644
+index b606a9bb..056c56ff 100644
 --- a/backend/wayland/meson.build
 +++ b/backend/wayland/meson.build
-@@ -10,6 +10,7 @@ wlr_files += files(
+@@ -9,6 +9,7 @@ wlr_files += files(
  	'seat.c',
  	'pointer.c',
  	'tablet_v2.c',
@@ -1273,7 +1260,7 @@ index fcf9fdd8..d50b8547 100644
  
  client_protos = [
 diff --git a/backend/wayland/output.c b/backend/wayland/output.c
-index 66e0e894..eb5db910 100644
+index fb4d1f91..dde61f33 100644
 --- a/backend/wayland/output.c
 +++ b/backend/wayland/output.c
 @@ -1,4 +1,5 @@
@@ -1282,8 +1269,8 @@ index 66e0e894..eb5db910 100644
  #include <stdint.h>
  #include <stdio.h>
  #include <stdlib.h>
-@@ -262,6 +263,17 @@ static struct wlr_wl_buffer *get_or_create_wl_buffer(struct wlr_wl_backend *wl,
- 	return create_wl_buffer(wl, wlr_buffer);
+@@ -383,6 +384,17 @@ static struct wlr_wl_drm_syncobj_timeline *get_or_create_drm_syncobj_timeline(
+ 	return timeline;
  }
  
 +/* SC7Labs Rack: the nested window's identity comes from the launcher (SC7_APP_TITLE, SC7_APP_ID). */
@@ -1300,7 +1287,7 @@ index 66e0e894..eb5db910 100644
  static bool update_title(struct wlr_wl_output *output, const char *title) {
  	struct wlr_output *wlr_output = &output->wlr_output;
  
-@@ -855,6 +867,7 @@ static void xdg_toplevel_handle_close(void *data,
+@@ -1092,6 +1104,7 @@ static void xdg_toplevel_handle_close(void *data,
  	assert(output && output->xdg_toplevel == xdg_toplevel);
  
  	wlr_output_destroy(&output->wlr_output);
@@ -1308,7 +1295,7 @@ index 66e0e894..eb5db910 100644
  }
  
  static const struct xdg_toplevel_listener xdg_toplevel_listener = {
-@@ -964,11 +977,11 @@ struct wlr_output *wlr_wl_output_create(struct wlr_backend *wlr_backend) {
+@@ -1201,11 +1214,11 @@ struct wlr_output *wlr_wl_output_create(struct wlr_backend *wlr_backend) {
  			ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE);
  	}
  
@@ -1322,7 +1309,7 @@ index 66e0e894..eb5db910 100644
  		wlr_log_errno(WLR_ERROR, "Could not allocate xdg toplevel app_id");
  		goto error;
  	}
-@@ -1015,6 +1028,9 @@ void wlr_wl_output_set_title(struct wlr_output *output, const char *title) {
+@@ -1252,6 +1265,9 @@ void wlr_wl_output_set_title(struct wlr_output *output, const char *title) {
  	struct wlr_wl_output *wl_output = get_wl_output_from_output(output);
  	assert(wl_output->xdg_toplevel != NULL);
  
@@ -1332,7 +1319,7 @@ index 66e0e894..eb5db910 100644
  	if (update_title(wl_output, title) && wl_output->initialized) {
  		xdg_toplevel_set_title(wl_output->xdg_toplevel, wl_output->title);
  		wl_display_flush(wl_output->backend->remote_display);
-@@ -1025,6 +1041,9 @@ void wlr_wl_output_set_app_id(struct wlr_output *output, const char *app_id) {
+@@ -1262,6 +1278,9 @@ void wlr_wl_output_set_app_id(struct wlr_output *output, const char *app_id) {
  	struct wlr_wl_output *wl_output = get_wl_output_from_output(output);
  	assert(wl_output->xdg_toplevel != NULL);
  
@@ -1343,7 +1330,7 @@ index 66e0e894..eb5db910 100644
  		xdg_toplevel_set_app_id(wl_output->xdg_toplevel, wl_output->app_id);
  		wl_display_flush(wl_output->backend->remote_display);
 diff --git a/backend/wayland/pointer.c b/backend/wayland/pointer.c
-index 87383fa8..0498c09b 100644
+index b61e32cd..4fd0336e 100644
 --- a/backend/wayland/pointer.c
 +++ b/backend/wayland/pointer.c
 @@ -8,6 +8,55 @@
@@ -1459,7 +1446,7 @@ index 87383fa8..0498c09b 100644
  	struct wlr_pointer_button_event event = {
  		.pointer = &pointer->wlr_pointer,
 @@ -115,6 +185,26 @@ static void pointer_handle_button(void *data, struct wl_pointer *wl_pointer,
- 	wl_signal_emit_mutable(&pointer->wlr_pointer.events.button, &event);
+ 	wlr_pointer_notify_button(&pointer->wlr_pointer, &event);
  }
  
 +void wlr_wl_pointer_handle_motion(struct wlr_wl_seat *seat, uint32_t time,
@@ -1508,10 +1495,10 @@ index 87383fa8..0498c09b 100644
  	struct wlr_wl_output *output;
  	wl_list_for_each(output, &backend->outputs, link) {
 diff --git a/backend/wayland/seat.c b/backend/wayland/seat.c
-index b812b53a..1aee381e 100644
+index a66357bf..46ac4bbc 100644
 --- a/backend/wayland/seat.c
 +++ b/backend/wayland/seat.c
-@@ -274,10 +274,17 @@ bool create_wl_seat(struct wl_seat *wl_seat, struct wlr_wl_backend *wl,
+@@ -270,10 +270,17 @@ bool create_wl_seat(struct wl_seat *wl_seat, struct wlr_wl_backend *wl,
  	seat->global_name = global_name;
  	wl_list_insert(&wl->seats, &seat->link);
  	wl_seat_add_listener(wl_seat, &seat_listener, seat);
@@ -1530,10 +1517,10 @@ index b812b53a..1aee381e 100644
  		wl_touch_release(seat->wl_touch);
  		wlr_touch_finish(&seat->wlr_touch);
 diff --git a/include/backend/wayland.h b/include/backend/wayland.h
-index aa266eef..21aad9e0 100644
+index e24eb9fd..43febcf3 100644
 --- a/include/backend/wayland.h
 +++ b/include/backend/wayland.h
-@@ -50,6 +50,16 @@ struct wlr_wl_backend {
+@@ -54,6 +54,16 @@ struct wlr_wl_backend {
  	struct wl_subcompositor *subcompositor;
  	struct wp_viewporter *viewporter;
  	char *drm_render_name;
@@ -1550,7 +1537,7 @@ index aa266eef..21aad9e0 100644
  };
  
  struct wlr_wl_buffer {
-@@ -149,6 +159,7 @@ struct wlr_wl_seat {
+@@ -167,6 +177,7 @@ struct wlr_wl_seat {
  	struct wl_pointer *wl_pointer;
  	struct wlr_wl_pointer *active_pointer;
  	struct wl_list pointers; // wlr_wl_pointer.link
@@ -1558,7 +1545,7 @@ index aa266eef..21aad9e0 100644
  
  	struct zwp_pointer_gesture_swipe_v1 *gesture_swipe;
  	struct zwp_pointer_gesture_pinch_v1 *gesture_pinch;
-@@ -167,6 +178,11 @@ struct wlr_wl_seat {
+@@ -185,6 +196,11 @@ struct wlr_wl_seat {
  	struct zwp_tablet_pad_v2 *zwp_tablet_pad_v2;
  	struct wlr_tablet_pad wlr_tablet_pad;
  
@@ -1570,7 +1557,7 @@ index aa266eef..21aad9e0 100644
  	struct wl_list link; // wlr_wl_backend.seats
  };
  
-@@ -186,6 +202,17 @@ void init_seat_touch(struct wlr_wl_seat *seat);
+@@ -204,6 +220,17 @@ void init_seat_touch(struct wlr_wl_seat *seat);
  void init_seat_tablet(struct wlr_wl_seat *seat);
  void finish_seat_tablet(struct wlr_wl_seat *seat);
  
@@ -1605,13 +1592,13 @@ index 99aff428..dab42f3e 100644
 +
  #endif
 diff --git a/include/wlr/types/wlr_seat.h b/include/wlr/types/wlr_seat.h
-index 06d8224e..4128c9f7 100644
+index 74b4341d..aa0ab8d4 100644
 --- a/include/wlr/types/wlr_seat.h
 +++ b/include/wlr/types/wlr_seat.h
-@@ -298,8 +298,12 @@ struct wlr_seat {
- 	} events;
- 
- 	void *data;
+@@ -310,8 +310,12 @@ struct wlr_seat {
+ 		struct wl_listener primary_selection_source_destroy;
+ 		struct wl_listener drag_source_destroy;
+ 	} WLR_PRIVATE;
 +	struct wl_list link_all;
  };
  
@@ -1622,7 +1609,7 @@ index 06d8224e..4128c9f7 100644
  	struct wlr_seat_client *seat_client;
  	struct wlr_surface *surface;
 diff --git a/types/data_device/wlr_drag.c b/types/data_device/wlr_drag.c
-index 6338a438..1dc43cd9 100644
+index b780eeda..5c0c57a4 100644
 --- a/types/data_device/wlr_drag.c
 +++ b/types/data_device/wlr_drag.c
 @@ -9,6 +9,7 @@
@@ -1633,7 +1620,7 @@ index 6338a438..1dc43cd9 100644
  
  static void drag_handle_seat_client_destroy(struct wl_listener *listener,
  		void *data) {
-@@ -227,10 +228,9 @@ static uint32_t drag_handle_pointer_button(struct wlr_seat_pointer_grab *grab,
+@@ -235,10 +236,9 @@ static uint32_t drag_handle_pointer_button(struct wlr_seat_pointer_grab *grab,
  	struct wlr_drag *drag = grab->data;
  
  	if (drag->source &&
@@ -1646,7 +1633,7 @@ index 6338a438..1dc43cd9 100644
  			drag_drop(drag, time);
  		} else if (drag->source->impl->dnd_finish) {
  			// This will end the grab and free `drag`
-@@ -460,6 +460,63 @@ struct wlr_drag *wlr_drag_create(struct wlr_seat_client *seat_client,
+@@ -469,6 +469,63 @@ struct wlr_drag *wlr_drag_create(struct wlr_seat_client *seat_client,
  	return drag;
  }
  
@@ -1710,7 +1697,7 @@ index 6338a438..1dc43cd9 100644
  void wlr_seat_request_start_drag(struct wlr_seat *seat, struct wlr_drag *drag,
  		struct wlr_surface *origin, uint32_t serial) {
  	assert(drag->seat == seat);
-@@ -511,12 +568,29 @@ void wlr_seat_start_drag(struct wlr_seat *seat, struct wlr_drag *drag,
+@@ -520,12 +577,29 @@ void wlr_seat_start_drag(struct wlr_seat *seat, struct wlr_drag *drag,
  
  void wlr_seat_start_pointer_drag(struct wlr_seat *seat, struct wlr_drag *drag,
  		uint32_t serial) {
@@ -1741,10 +1728,10 @@ index 6338a438..1dc43cd9 100644
  
  void wlr_seat_start_touch_drag(struct wlr_seat *seat, struct wlr_drag *drag,
 diff --git a/types/seat/wlr_seat.c b/types/seat/wlr_seat.c
-index 2e8e4a84..9d658ace 100644
+index 015a57b5..76789f90 100644
 --- a/types/seat/wlr_seat.c
 +++ b/types/seat/wlr_seat.c
-@@ -210,11 +210,44 @@ static void seat_handle_bind(struct wl_client *client, void *_wlr_seat,
+@@ -213,11 +213,44 @@ static void seat_handle_bind(struct wl_client *client, void *_wlr_seat,
  	wl_seat_send_capabilities(wl_resource, wlr_seat->capabilities);
  }
  
@@ -1789,7 +1776,7 @@ index 2e8e4a84..9d658ace 100644
  	wlr_seat_pointer_clear_focus(seat);
  	wlr_seat_keyboard_clear_focus(seat);
  
-@@ -345,6 +378,12 @@ struct wlr_seat *wlr_seat_create(struct wl_display *display, const char *name) {
+@@ -373,6 +406,12 @@ struct wlr_seat *wlr_seat_create(struct wl_display *display, const char *name) {
  	seat->display_destroy.notify = handle_display_destroy;
  	wl_display_add_destroy_listener(display, &seat->display_destroy);
  
@@ -1803,10 +1790,10 @@ index 2e8e4a84..9d658ace 100644
  }
  
 diff --git a/util/meson.build b/util/meson.build
-index 053e2c5e..64ee6d34 100644
+index fbdd54bb..4b52e514 100644
 --- a/util/meson.build
 +++ b/util/meson.build
-@@ -13,4 +13,5 @@ wlr_files += files(
+@@ -14,4 +14,5 @@ wlr_files += files(
  	'token.c',
  	'transform.c',
  	'utf8.c',
@@ -1850,24 +1837,11 @@ index 00000000..9feb83b6
 +void wlr_xwayland_surface_set_maximized(void *s, bool m) { (void)s; (void)m; }
 +void wlr_xwayland_surface_set_minimized(void *s, bool m) { (void)s; (void)m; }
 +void *wlr_xwayland_surface_try_from_wlr_surface(void *s) { (void)s; return NULL; }
-diff --git a/xcursor/xcursor.c b/xcursor/xcursor.c
-index b5edb9de..4ab6f4e5 100644
---- a/xcursor/xcursor.c
-+++ b/xcursor/xcursor.c
-@@ -602,7 +602,7 @@ xcursor_build_fullname(const char *dir, const char *subdir, const char *file)
- static const char *
- xcursor_next_path(const char *path)
- {
--	char *colon = strchr(path, ':');
-+	const char *colon = strchr(path, ':');  /* C23 glibc: strchr keeps const */
- 
- 	if (!colon)
- 		return NULL;
 diff --git a/xwayland/xwm.c b/xwayland/xwm.c
-index b315fa0f..3c336f1c 100644
+index 3caf335e..7e8f06dd 100644
 --- a/xwayland/xwm.c
 +++ b/xwayland/xwm.c
-@@ -532,6 +532,7 @@ static void read_surface_class(struct wlr_xwm *xwm,
+@@ -660,6 +660,7 @@ static void read_surface_class(struct wlr_xwm *xwm,
  	if (len > 0 && instance_len < len) {
  		surface->instance = strndup(class, instance_len);
  		class += instance_len + 1;
