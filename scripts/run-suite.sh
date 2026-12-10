@@ -15,7 +15,8 @@ while (( $# )); do
     esac
 done
 # Build tools and harnesses execute from TMPDIR; /tmp may be mounted noexec.
-TMP="$(mktemp -d "$ROOT/.sc7-suite-XXXXXX")" || exit 1
+# Short name: nested compositors and harnesses create AF_UNIX sockets below it (108-byte path limit).
+TMP="$(mktemp -d "$ROOT/.s-XXXXXX")" || exit 1
 trap 'rm -rf -- "$TMP"' EXIT
 passed=0; failed=0; skipped=0; lines=()
 for module in "$ROOT"/tests/*_tests.py "$ROOT"/tests/*_tests.sh; do
