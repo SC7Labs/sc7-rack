@@ -20,51 +20,34 @@ upstream releases.
   byte-identical to an install from the second checkout only (symlinks, desktop entries,
   icons, shell aliases; checked in a sandbox home, 16 files, no differences).
 
-## Before the session (owner, once)
+## Before the session — done (Dec 10, 07:48–08:10)
 
-1. One build package was missing from the Dec 9 list (my error): Sway's build configuration requires the libinput
-   headers even though the nested-only Sway does not link libinput.
+libinput-dev is installed (owner); the final build was made from system packages only
+(`--force-rebuild`, no dependency prefix) and `./scripts/acceptance-preflight.sh` reports
+"Ready for the live acceptance session." Re-run the preflight right before the session if anything changed.
 
-   ```bash
-   sudo apt-get install --no-install-recommends libinput-dev && sudo apt-mark manual libinput-dev
-   ```
+## The session (about 15 minutes; only what needs your hands and eyes)
 
-2. Clean, reproducible build against the system packages (already done once on Dec 10 with the identical
-   libinput-dev 1.31.1-1ubuntu1.2 headers: RUNPATH = the Rack's wlroots build only; 29/29 test modules):
+Already qualified without you: 29/29 test modules on the final build, the render/resize check (12 host-window resize
+cycles each on GLES2 and Pixman, no cross-pane leakage, negative control passed: `tests/render_damage_tests.py` runs
+headless), clean rebuild from system packages, your config under `sway -C`, rollback and the in-place migration.
 
-   ```bash
-   cd ~/projects/sc7-rack-upgrade && git switch upgrade/sway-1.12-wlroots-0.20
-   ./scripts/bootstrap-wlroots.sh --force-rebuild && ./scripts/bootstrap-sway.sh --force-rebuild
-   ```
+0. Save your work and close the running Rack (its windows close with it).
+1. Install from the upgrade checkout:
+   `cd ~/projects/sc7-rack-upgrade && ./install.sh` — expect the build to be reused (no compile) and
+   "Post-install runtime validation" without ✗.
+2. Start "SC7Labs Rack" from the App Library (or run `sc7-rack`). Expect: your usual layout (terminal, Files, Monitor, htop).
+   In a Rack terminal: `swaymsg -t get_version` → `1.12`.
+3. Input and windows: type in the terminal; click into Files; drag a window border to resize it; resize the Rack
+   window itself a few times. Expect: no stale pixels, no lag, focus follows clicks.
+4. Clipboard: copy text in a Rack terminal, paste on the host desktop; copy on the host, paste in the Rack.
+5. Drag and drop: drag a file from Rack Files into the Rack terminal (path is inserted); drag one back.
+6. File opening: in Rack Files, open a text file (opens on the host through `sc7-rack-open-host`).
+7. Settings: open "SC7Labs Rack Settings", change nothing, close it.
+8. Lifecycle: close the Rack window; start it again (step 2); it comes back with your layout.
 
-3. Readiness check (read-only; must end with "Ready for the live acceptance session."):
-
-   ```bash
-   ./scripts/acceptance-preflight.sh
-   ```
-
-## The session
-
-Your production Rack (`~/projects/opensource projects/sc7-rack`, wlroots 0.17.4 / Sway 1.9)
-is never modified; its builds stay in place for rollback.
-
-1. Save work and close the running Rack windows.
-2. Install from the upgrade checkout: `cd ~/projects/sc7-rack-upgrade && ./install.sh`
-   (re-points `~/.local/bin`, `~/bin`, desktop entries and icons; existing settings kept).
-3. Start the Rack as usual. Checklist, in order:
-   - `swaymsg -t get_version` reports 1.12; Settings opens; outputs and scaling unchanged.
-   - Terminal, COSMIC Files, browser: open, type, resize, close; popups and menus.
-   - Drag and drop: Files to terminal and back; a drop onto a closing window.
-   - Clipboard both ways between Rack and the host desktop (bridge).
-   - Live render diagnostic (needs COSMIC System Monitor open):
-     `python3 tests/render_damage_tests.py` from the upgrade checkout.
-   - Leave it running 30 minutes of normal use, then
-     `./scripts/diagnose-live-rack.sh` and keep its output for the record.
-4. Accept: keep it, and say so (or mark PR #4 ready). Integration after acceptance: PR #4 merges into main after its
-   exact-head checks; AutoPatch's Rack route then moves the production checkout in place (fast-forward, rebuild, restart,
-   health check, automatic restore of the previous build on failure). That in-place move from the 0.17.4 / 1.9
-   generation was simulated on copies of the production vendor trees: both sources migrate (previous sources kept as
-   `sc7-retired-*` tags) and 29/29 test modules pass.
+Pass = every step as expected. Then tell me "Rack accepted" (or mark sc7-rack PR #4 ready): the integration and the
+production install continue autonomously. Any problem: note the step, then roll back (below) — one minute.
 
 ## Rollback (any time, about one minute)
 

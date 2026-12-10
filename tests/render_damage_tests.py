@@ -631,8 +631,11 @@ def main() -> None:
                         default="both")
     parser.add_argument("--host-renderer", choices=("auto", "gles2", "pixman"),
                         default="auto")
-    parser.add_argument("--host-sway", type=Path, default=LOCAL_SWAY,
-                        help="Sway binary for the private host compositor")
+    # The host must offer linux-dmabuf to the nested Rack: the Rack's own Sway hides it from clients (SHM client
+    # buffers), so a nested GLES2 Rack inside it cannot allocate ("Failed to create allocator"). Default: system Sway.
+    parser.add_argument("--host-sway", type=Path,
+                        default=Path(shutil.which("sway") or LOCAL_SWAY),
+                        help="Sway binary for the private host compositor (default: the system Sway)")
     parser.add_argument("--cycles", type=int, default=12)
     parser.add_argument("--settle", type=float, default=0.35)
     parser.add_argument("--full-repaint", action="store_true",
