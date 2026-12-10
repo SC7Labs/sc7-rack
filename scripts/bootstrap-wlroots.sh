@@ -50,6 +50,7 @@ BASE_REV_FILE="$REPO_ROOT/patches/WLROOTS_BASE_REVISION"
 # is preserved under a tag and moved to the new pin, then patched fresh. The library name follows the wlroots release.
 RETIRED_BASE_FILE="$REPO_ROOT/patches/WLROOTS_RETIRED_BASE_REVISION"
 RETIRED_PATCH_ID_FILE="$REPO_ROOT/patches/WLROOTS_RETIRED_PATCH_ID"
+RETIRED_GENERATIONS_FILE="$REPO_ROOT/patches/WLROOTS_RETIRED_GENERATIONS"
 LIBRARY_FILE="$REPO_ROOT/patches/WLROOTS_LIBRARY"
 UPSTREAM_URL="https://gitlab.freedesktop.org/wlroots/wlroots.git"
 
@@ -126,26 +127,47 @@ verify_patched_source() {
         || die "wlroots changes do not match a supported SC7Labs patch"
 }
 
+retired_generations() {
+    # "<base> <patch-id>" lines: patches/WLROOTS_RETIRED_GENERATIONS (every supported earlier generation, e.g. the
+    # 0.17.4 production Rack moving straight to the current pin), then the older single-base files.
+    if [[ -f "$RETIRED_GENERATIONS_FILE" ]]; then
+        grep -vE '^[[:space:]]*(#|$)' "$RETIRED_GENERATIONS_FILE"
+    fi
+    if [[ -f "$RETIRED_BASE_FILE" && -f "$RETIRED_PATCH_ID_FILE" ]]; then
+        local base
+        base="$(tr -d '[:space:]' < "$RETIRED_BASE_FILE")"
+        for id in "$(tr -d '[:space:]' < "$RETIRED_PATCH_ID_FILE")" "$CURSOR_PATCH_ID" "$INPUT_PATCH_ID" \
+                  "$PREVIOUS_PATCH_ID" "$LEGACY_PATCH_ID"; do
+            [[ -n "$id" ]] && printf '%s %s\n' "$base" "$id"
+        done
+    fi
+    return 0
+}
+
 move_retired_base_source() {
-    # -> 0 when the checkout was moved from the retired base to the pinned base, 1 when there is nothing to move.
-    local retired retired_id head actual_id
-    [[ -f "$RETIRED_BASE_FILE" && -f "$RETIRED_PATCH_ID_FILE" ]] || return 1
-    retired="$(tr -d '[:space:]' < "$RETIRED_BASE_FILE")"
-    retired_id="$(tr -d '[:space:]' < "$RETIRED_PATCH_ID_FILE")"
-    [[ "$retired" =~ ^[0-9a-f]{40}$ && "$retired_id" =~ ^[0-9a-f]{40}$ ]] || die "Retired wlroots base metadata is invalid"
+    # -> 0 when the checkout was moved from a supported earlier generation to the pinned base, 1 when there is
+    # nothing to move. A checkout on a known base whose changes match no supported patch stops the bootstrap.
+    local retired="" retired_id head actual_id base id on_known_base=false
     head="$(git -C "$WLROOTS_DIR" rev-parse HEAD 2>/dev/null)" || return 1
     git -C "$WLROOTS_DIR" merge-base --is-ancestor "$PINNED_SHA" "$head" 2>/dev/null && return 1
-    git -C "$WLROOTS_DIR" merge-base --is-ancestor "$retired" "$head" 2>/dev/null || return 1
+    while read -r base id; do
+        [[ "$base" =~ ^[0-9a-f]{40}$ && "$id" =~ ^[0-9a-f]{40}$ ]] || die "Retired wlroots generation metadata is invalid"
+        git -C "$WLROOTS_DIR" merge-base --is-ancestor "$base" "$head" 2>/dev/null || continue
+        on_known_base=true
+        if [[ "$head" == "$base" ]]; then
+            retired="$base"; break
+        fi
+        actual_id="$(git -C "$WLROOTS_DIR" diff --binary "$base" "$head" | git patch-id --stable | awk '{print $1}')"
+        if [[ "$actual_id" == "$id" ]]; then
+            retired="$base"; retired_id="$id"; break
+        fi
+    done < <(retired_generations)
+    if [[ -z "$retired" ]]; then
+        [[ "$on_known_base" == true ]] && die "wlroots changes on the retired base do not match a supported SC7Labs patch"
+        return 1
+    fi
     git -C "$WLROOTS_DIR" diff --quiet && git -C "$WLROOTS_DIR" diff --cached --quiet \
         || die "wlroots has uncommitted tracked source changes; the base upgrade preserves owner work and stops"
-    if [[ "$head" == "$retired" ]]; then
-        actual_id=""
-    else
-        actual_id="$(git -C "$WLROOTS_DIR" diff --binary "$retired" "$head" | git patch-id --stable | awk '{print $1}')"
-        [[ "$actual_id" == "$retired_id" || "$actual_id" == "$CURSOR_PATCH_ID" || "$actual_id" == "$INPUT_PATCH_ID" ||
-           "$actual_id" == "$PREVIOUS_PATCH_ID" || "$actual_id" == "$LEGACY_PATCH_ID" ]] \
-            || die "wlroots changes on the retired base do not match a supported SC7Labs patch"
-    fi
     info "Moving the authentic wlroots source from the retired base ${retired:0:12} to $PINNED_SHA..."
     git -C "$WLROOTS_DIR" tag -f "sc7-retired-${head:0:12}" "$head" >/dev/null \
         || die "Could not preserve the retired wlroots source"

@@ -19,6 +19,7 @@ VERSION_FILE="$ROOT/patches/SWAY_VERSION"
 # under a tag and moved to the new pin. The 1.9 popup/SHM migrations apply only while their patches exist.
 RETIRED_BASE_FILE="$ROOT/patches/SWAY_RETIRED_BASE_REVISION"
 RETIRED_IDS_FILE="$ROOT/patches/SWAY_RETIRED_PATCH_IDS"
+RETIRED_GENERATIONS_FILE="$ROOT/patches/SWAY_RETIRED_GENERATIONS"
 WLROOTS_BUILD="$ROOT/vendor/wlroots/build"
 WLROOTS_LIBRARY="libwlroots.so.12"
 [[ -f "$ROOT/patches/WLROOTS_LIBRARY" ]] && WLROOTS_LIBRARY="$(tr -d '[:space:]' < "$ROOT/patches/WLROOTS_LIBRARY")"
@@ -125,21 +126,41 @@ staged_patch_id() {
         git patch-id --stable | awk '{print $1}'
 }
 
+retired_sway_generations() {
+    # "<base> <patch-id>" lines: patches/SWAY_RETIRED_GENERATIONS (e.g. the 1.9 production Rack moving straight to the
+    # current pin), then the older single-base files.
+    [[ -f "$RETIRED_GENERATIONS_FILE" ]] && grep -vE '^[[:space:]]*(#|$)' "$RETIRED_GENERATIONS_FILE"
+    if [[ -f "$RETIRED_BASE_FILE" && -f "$RETIRED_IDS_FILE" ]]; then
+        local base id
+        base="$(tr -d '[:space:]' < "$RETIRED_BASE_FILE")"
+        while read -r id; do [[ -n "$id" ]] && printf '%s %s\n' "$base" "$id"; done < "$RETIRED_IDS_FILE"
+    fi
+    return 0
+}
+
 move_retired_sway_source() {
-    [[ -d "$SOURCE/.git" && -f "$RETIRED_BASE_FILE" && -f "$RETIRED_IDS_FILE" ]] || return 0
-    local retired head actual_id
-    retired="$(tr -d '[:space:]' < "$RETIRED_BASE_FILE")"
-    [[ "$retired" =~ ^[0-9a-f]{40}$ ]] || die "Invalid retired Sway revision"
+    [[ -d "$SOURCE/.git" ]] || return 0
+    local retired="" head actual_id base id on_known_base=false
     head="$(git -C "$SOURCE" rev-parse HEAD)" || return 0
     git -C "$SOURCE" merge-base --is-ancestor "$BASE_SHA" "$head" 2>/dev/null && return 0
-    git -C "$SOURCE" merge-base --is-ancestor "$retired" "$head" 2>/dev/null || return 0
+    while read -r base id; do
+        [[ "$base" =~ ^[0-9a-f]{40}$ && "$id" =~ ^[0-9a-f]{40}$ ]] || die "Invalid retired Sway generation"
+        git -C "$SOURCE" merge-base --is-ancestor "$base" "$head" 2>/dev/null || continue
+        on_known_base=true
+        if [[ "$head" == "$base" ]]; then
+            retired="$base"; break
+        fi
+        actual_id="$(git -C "$SOURCE" diff --binary "$base" "$head" | git patch-id --stable | awk '{print $1}')"
+        if [[ "$actual_id" == "$id" ]]; then
+            retired="$base"; break
+        fi
+    done < <(retired_sway_generations)
+    if [[ -z "$retired" ]]; then
+        [[ "$on_known_base" == true ]] && die "Sway changes on the retired base do not match a supported Rack patch"
+        return 0
+    fi
     git -C "$SOURCE" diff --quiet && git -C "$SOURCE" diff --cached --quiet ||
         die "Sway has uncommitted tracked source changes; the base upgrade preserves owner work and stops"
-    if [[ "$head" != "$retired" ]]; then
-        actual_id="$(git -C "$SOURCE" diff --binary "$retired" "$head" | git patch-id --stable | awk '{print $1}')"
-        grep -qx "$actual_id" "$RETIRED_IDS_FILE" ||
-            die "Sway changes on the retired base do not match a supported Rack patch"
-    fi
     info "Moving the authentic Sway source from ${retired:0:12} to the pinned $SWAY_VERSION ($BASE_SHA)..."
     git -C "$SOURCE" tag -f "sc7-retired-${head:0:12}" "$head" >/dev/null || die "Could not preserve the retired Sway source"
     if ! git -C "$SOURCE" cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then

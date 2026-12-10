@@ -1,0 +1,10 @@
+# Supported earlier SC7Labs wlroots generations: "<pinned base> <patch-id of base..patched HEAD>".
+# A checkout on one of them is preserved under a tag and moved to the current pin (bootstrap-wlroots.sh).
+# 0.17.4 (sc7-rack main up to 12e7213, the installed production Rack; and its earlier patch generations)
+a2d2c38a3127745629293066beeed0a649dff8de e9417102257d5d3433b0d4a4a8304fed98180ffe
+a2d2c38a3127745629293066beeed0a649dff8de fc8b9dc7517dcf1972bbec6642f566482f3fc3a5
+a2d2c38a3127745629293066beeed0a649dff8de eefd1d2d5e624ebfdeb6477a31b3903eac316664
+a2d2c38a3127745629293066beeed0a649dff8de f5daec8a8738dbdc7a9c49e47f2fbd47d592b93f
+a2d2c38a3127745629293066beeed0a649dff8de ed8f5abd7ba403bad3491386df2a71b6e6347910
+# 0.19.3 (upgrade step 2)
+88a869855742281c98c22cab9641b317b8d065ef b1526e44f751b7fd23976ca3cd786794a62b61dd
