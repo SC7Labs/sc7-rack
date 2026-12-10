@@ -14,9 +14,16 @@ while (( $# )); do
         *) echo "unknown option: $1" >&2; exit 2 ;;
     esac
 done
-# Build tools and harnesses execute from TMPDIR; /tmp may be mounted noexec.
-# Short name: nested compositors and harnesses create AF_UNIX sockets below it (108-byte path limit).
-TMP="$(mktemp -d "$ROOT/.s-XXXXXX")" || exit 1
+# Build tools and harnesses execute from TMPDIR; /tmp may be mounted noexec. Nested compositors and harnesses create
+# AF_UNIX sockets several levels below it (108-byte path limit), so the path must stay short: an exec-capable $TMPDIR
+# is used as given (AutoPatch sets one), otherwise the repository root.
+parent="$ROOT"
+if [[ -n "${TMPDIR:-}" && -d "$TMPDIR" && -w "$TMPDIR" ]]; then
+    probe="$(mktemp "$TMPDIR/.x-XXXXXX")" && printf '#!/bin/sh\nexit 0\n' > "$probe" && chmod +x "$probe" \
+        && "$probe" 2>/dev/null && parent="$TMPDIR"
+    rm -f -- "${probe:-}"
+fi
+TMP="$(mktemp -d "$parent/s-XXXXXX")" || exit 1
 trap 'rm -rf -- "$TMP"' EXIT
 passed=0; failed=0; skipped=0; lines=()
 for module in "$ROOT"/tests/*_tests.py "$ROOT"/tests/*_tests.sh; do
