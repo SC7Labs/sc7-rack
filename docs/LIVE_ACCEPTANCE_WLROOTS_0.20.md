@@ -22,20 +22,19 @@ upstream releases.
 
 ## Before the session (owner, once)
 
-1. APT build inputs (owner packet step 4), so the build uses the distribution's packages
-   instead of private extracted copies:
+1. One build package was missing from the Dec 9 list (my error): Sway's build configuration requires the libinput
+   headers even though the nested-only Sway does not link libinput.
 
    ```bash
-   sudo apt-get install --no-install-recommends libdrm-dev libgbm-dev libudev-dev libjson-c-dev libevdev-dev
-   sudo apt-mark manual libdrm-dev libgbm-dev libudev-dev libjson-c-dev libevdev-dev
+   sudo apt-get install --no-install-recommends libinput-dev && sudo apt-mark manual libinput-dev
    ```
 
-2. Clean, reproducible build from the step 3 branch (no private prefixes):
+2. Clean, reproducible build against the system packages (already done once on Dec 10 with the identical
+   libinput-dev 1.31.1-1ubuntu1.2 headers: RUNPATH = the Rack's wlroots build only; 29/29 test modules):
 
    ```bash
    cd ~/projects/sc7-rack-upgrade && git switch upgrade/sway-1.12-wlroots-0.20
    ./scripts/bootstrap-wlroots.sh --force-rebuild && ./scripts/bootstrap-sway.sh --force-rebuild
-   readelf -d vendor/sway/build/sway/sway | grep RUNPATH   # only .../sc7-rack-upgrade/vendor/wlroots/build
    ```
 
 3. Readiness check (read-only; must end with "Ready for the live acceptance session."):

@@ -18,7 +18,7 @@ git -C "$ROOT" diff --quiet && git -C "$ROOT" diff --cached --quiet && ok "upgra
     || bad "upgrade checkout has uncommitted changes"
 
 missing=()
-for package in libdrm-dev libgbm-dev libudev-dev libjson-c-dev libevdev-dev; do
+for package in libdrm-dev libgbm-dev libudev-dev libjson-c-dev libevdev-dev libinput-dev; do
     dpkg-query -W -f='${db:Status-Abbrev}' "$package" 2>/dev/null | grep -q '^ii' || missing+=("$package")
 done
 (( ${#missing[@]} == 0 )) && ok "APT build inputs installed" || bad "APT build inputs missing: ${missing[*]} (owner packet step 4)"

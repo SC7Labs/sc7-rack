@@ -362,13 +362,17 @@ else
     meson_extra+=("-Dc_link_args=$LDFLAGS")
 fi
 
-if [[ -f "$BUILD/build.ninja" ]]; then
+if [[ -f "$BUILD/build.ninja" && "$FORCE_REBUILD" == true ]]; then
+    # A forced rebuild must not inherit an earlier environment: --reconfigure keeps Meson's cached dependency
+    # lookups (include/library paths of a previous dependency prefix), which ended up in Sway's RUNPATH.
+    meson setup --wipe "$BUILD" "$SOURCE" --buildtype=release \
+        -Dman-pages=disabled "${xwayland_option[@]}" -Dtray=disabled \
+        -Dswaybar=false -Dswaynag=false -Dgdk-pixbuf=disabled "${meson_extra[@]}" ||
+        die "Sway Meson configuration failed (forced rebuild)"
+elif [[ -f "$BUILD/build.ninja" ]]; then
     meson setup --reconfigure "$BUILD" "$SOURCE" \
         -Dman-pages=disabled "${xwayland_option[@]}" -Dtray=disabled \
         -Dswaybar=false -Dswaynag=false -Dgdk-pixbuf=disabled "${meson_extra[@]}"
-    if [[ "$FORCE_REBUILD" == true ]]; then
-        ninja -C "$BUILD" -t clean sway/sway
-    fi
 else
     if ! meson setup "$BUILD" "$SOURCE" --buildtype=release \
         -Dman-pages=disabled "${xwayland_option[@]}" -Dtray=disabled \
