@@ -472,8 +472,12 @@ PATCH_FILE="$PROJECT_ROOT/patches/wlroots-sc7labs-rack.patch"
 BASE_REV_FILE="$PROJECT_ROOT/patches/WLROOTS_BASE_REVISION"
 BOOTSTRAP_SCRIPT="$PROJECT_ROOT/scripts/bootstrap-wlroots.sh"
 LAUNCHER="$PROJECT_ROOT/bin/sc7-rack"
-WLROOTS_BUILD="$PROJECT_ROOT/vendor/wlroots/build/libwlroots.so.12"
-EXPECTED_SHA="a2d2c38a3127745629293066beeed0a649dff8de"
+# The pin and the library name follow patches/ (they were hard-coded to the retired 0.17.4 generation).
+WLROOTS_LIBRARY_NAME="libwlroots.so.12"
+[[ -f "$PROJECT_ROOT/patches/WLROOTS_LIBRARY" ]] && WLROOTS_LIBRARY_NAME="$(tr -d '[:space:]' < "$PROJECT_ROOT/patches/WLROOTS_LIBRARY")"
+WLROOTS_BUILD="$PROJECT_ROOT/vendor/wlroots/build/$WLROOTS_LIBRARY_NAME"
+# Gate 35 checks the checkout against the pin: the vendored source must descend from it.
+EXPECTED_SHA="$(git -C "$PROJECT_ROOT/vendor/wlroots" merge-base HEAD "$(tr -d '[:space:]' < "$BASE_REV_FILE" 2>/dev/null)" 2>/dev/null || true)"
 
 # Gate 35: Pinned wlroots base revision file exists with correct SHA
 if [[ -f "$BASE_REV_FILE" ]]; then
@@ -547,10 +551,10 @@ if [[ -f "$WLROOTS_BUILD" ]]; then
     if [[ "$LIB_SIZE" -gt 100000 ]]; then
         log_pass 40 "Patched wlroots library built and present (${LIB_SIZE} bytes)"
     else
-        log_fail 40 "vendor/wlroots/build/libwlroots.so.12 is unexpectedly small ($LIB_SIZE bytes)"
+        log_fail 40 "vendor/wlroots/build/$WLROOTS_LIBRARY_NAME is unexpectedly small ($LIB_SIZE bytes)"
     fi
 else
-    log_fail 40 "vendor/wlroots/build/libwlroots.so.12 not found — run scripts/bootstrap-wlroots.sh"
+    log_fail 40 "vendor/wlroots/build/$WLROOTS_LIBRARY_NAME not found — run scripts/bootstrap-wlroots.sh"
 fi
 
 # Gate 41: Exercise the host-open bridge with isolated fake host applications.

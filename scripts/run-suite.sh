@@ -2,15 +2,20 @@
 # Full offline regression suite: every tests/*_tests.py and tests/*_tests.sh module, one process each.
 # Prints one line per module and a summary; exits 0 only when every module passed. A module that needs something
 # this host lacks (render_damage_tests: grim) is reported as "skipped" with the reason, never as passed.
-#   scripts/run-suite.sh [--grim /path/to/grim] [--json results.json]
+# Modules that exercise the owner's live desktop session (host clipboard round-trips, the session's D-Bus portal and
+# file manager) run only with --live: they write to the host clipboard and cannot pass in an isolated build sandbox.
+#   scripts/run-suite.sh [--grim /path/to/grim] [--json results.json] [--live]
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 GRIM="$(command -v grim || true)"
 JSON=""
+LIVE=false
+LIVE_MODULES=" acceptance_tests.sh cosmic_files_parity_tests.sh "
 while (( $# )); do
     case "$1" in
         --grim) GRIM="$2"; shift 2 ;;
         --json) JSON="$2"; shift 2 ;;
+        --live) LIVE=true; shift ;;
         *) echo "unknown option: $1" >&2; exit 2 ;;
     esac
 done
@@ -30,6 +35,9 @@ for module in "$ROOT"/tests/*_tests.py "$ROOT"/tests/*_tests.sh; do
     [[ -e "$module" ]] || continue
     name="$(basename "$module")"
     args=()
+    if [[ "$LIVE" == false && "$LIVE_MODULES" == *" $name "* ]]; then
+        skipped=$((skipped + 1)); lines+=("skipped $name (needs the live host session: --live)"); continue
+    fi
     if [[ "$name" == render_damage_tests.py ]]; then
         if [[ -z "$GRIM" ]]; then
             skipped=$((skipped + 1)); lines+=("skipped $name (needs grim: --grim PATH)"); continue
