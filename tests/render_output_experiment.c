@@ -46,9 +46,11 @@ static void target_destroy(struct wlr_buffer *buffer) {
             " source_locks=%zu\n", trace_time(), (void *)buffer,
             (void *)target->source, target->source->n_locks);
     }
-    /* wlr_buffer destroys all target addons (FBO/EGLImage) before invoking
-     * this callback. Keep the backing storage locked until those are gone.
-     * The borrowed DMA-BUF descriptors belong to source and are not closed. */
+    /* wlroots >= 0.19: the implementation finishes the buffer, which destroys
+     * all target addons (FBO/EGLImage). Keep the backing storage locked until
+     * those are gone. The borrowed DMA-BUF descriptors belong to source and
+     * are not closed. */
+    wlr_buffer_finish(buffer);
     wlr_buffer_unlock(target->source);
     free(target);
 }

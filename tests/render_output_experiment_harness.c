@@ -52,6 +52,9 @@ static void fixture_release(struct wl_listener *listener, void *data) {
 static void fixture_destroy(struct wlr_buffer *buffer) {
     struct fixture_buffer *fixture = wl_container_of(buffer, fixture, base);
     wl_list_remove(&fixture->release.link);
+    /* wlroots >= 0.19: destroy must call wlr_buffer_finish() (emits destroy,
+     * finishes addons). */
+    wlr_buffer_finish(buffer);
     close(fixture->fd);
     ++destroyed;
     free(fixture);

@@ -24,6 +24,9 @@ static unsigned releases, destroyed;
 static void buffer_destroy(struct wlr_buffer *buffer) {
     struct fixture *fixture = wl_container_of(buffer, fixture, base);
     wl_list_remove(&fixture->release.link);
+    /* wlroots >= 0.19: destroy must call wlr_buffer_finish() (emits destroy,
+     * finishes addons). */
+    wlr_buffer_finish(buffer);
     ++destroyed;
     free(fixture);
 }

@@ -56,6 +56,9 @@ static struct source *source_from_buffer(struct wlr_buffer *base) {
 
 static void source_destroy(struct wlr_buffer *base) {
     struct source *source = source_from_buffer(base);
+    /* wlroots >= 0.19: destroy must call wlr_buffer_finish() (emits destroy,
+     * finishes addons). */
+    wlr_buffer_finish(base);
     close(source->dma.fd[0]);
     free(source);
 }
@@ -112,6 +115,9 @@ static void destroyed(struct wl_listener *listener, void *data) {
     struct source *source = wl_container_of(listener, source, destroyed);
     ++source->counts->destroy;
     source->counts->destroy_order = ++sequence;
+    /* wlroots >= 0.19 asserts both lists are empty once destroy is emitted. */
+    wl_list_remove(&source->released.link);
+    wl_list_remove(&source->destroyed.link);
 }
 
 static struct source *new_source(struct counts *counts, bool dma, uint32_t pixel) {
