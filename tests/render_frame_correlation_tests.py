@@ -1,5 +1,8 @@
 """Correlate actual pass-submit release callbacks with the composed frame."""
 from __future__ import annotations
+import sys as _sys
+_sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parent))
+from wlroots_library import WLROOTS_LIBRARY, WLROOTS_LINK  # noqa: E402
 
 import os
 from pathlib import Path
@@ -30,7 +33,7 @@ class RenderFrameCorrelationTests(unittest.TestCase):
                         "-DWLR_USE_UNSTABLE", "-I", str(ROOT / "vendor/wlroots/include"),
                         "-I", str(ROOT / "vendor/wlroots/build/include"), *cflags,
                         str(ROOT / "tests/render_frame_correlation_harness.c"),
-                        "-o", str(cls.client), "-L", str(cls.library), "-lwlroots",
+                        "-o", str(cls.client), "-L", str(cls.library), WLROOTS_LINK,
                         *libs, "-ldl"], check=True)
 
     @classmethod

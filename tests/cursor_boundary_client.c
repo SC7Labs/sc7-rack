@@ -61,6 +61,44 @@ static int record_flush(struct wl_display *display) {
 #define DND_BACKEND_SOURCE "backend/wayland/dnd.c"
 #endif
 
+#include <wlr/version.h>
+#if WLR_VERSION_MAJOR == 0 && WLR_VERSION_MINOR >= 20
+/* wlroots 0.20: the Wayland output backend calls these two internal helpers of types/output/output.c, which the
+ * shared library does not export. Verbatim copies, so the backend source below links in this harness. */
+#include "types/wlr_output.h"
+void output_pending_resolution(struct wlr_output *output,
+		const struct wlr_output_state *state, int *width, int *height) {
+	if (state->committed & WLR_OUTPUT_STATE_MODE) {
+		switch (state->mode_type) {
+		case WLR_OUTPUT_STATE_MODE_FIXED:
+			*width = state->mode->width;
+			*height = state->mode->height;
+			return;
+		case WLR_OUTPUT_STATE_MODE_CUSTOM:
+			*width = state->custom_mode.width;
+			*height = state->custom_mode.height;
+			return;
+		}
+		abort();
+	} else {
+		*width = output->width;
+		*height = output->height;
+	}
+}
+
+void output_state_get_buffer_src_box(const struct wlr_output_state *state,
+		struct wlr_fbox *out) {
+	out->x = state->buffer_src_box.x;
+	out->y = state->buffer_src_box.y;
+	if (state->buffer_src_box.width == 0.0 && state->buffer_src_box.height == 0.0) {
+		out->width = (double)state->buffer->width;
+		out->height = (double)state->buffer->height;
+	} else {
+		out->width = state->buffer_src_box.width;
+		out->height = state->buffer_src_box.height;
+	}
+}
+#endif
 #include OUTPUT_BACKEND_SOURCE
 #include POINTER_BACKEND_SOURCE
 #include DND_BACKEND_SOURCE
@@ -126,13 +164,13 @@ static void handle_button(struct wl_listener *listener, void *data) {
 		fprintf(stderr, "unexpected button 0x%x\n", event->button);
 		exit(1);
 	}
-	if (event->state == WLR_BUTTON_PRESSED) {
+	if (event->state == WL_POINTER_BUTTON_STATE_PRESSED) {
 		if (event->button == BTN_LEFT) {
 			counts->presses++;
 		} else {
 			counts->right_presses++;
 		}
-	} else if (event->state == WLR_BUTTON_RELEASED) {
+	} else if (event->state == WL_POINTER_BUTTON_STATE_RELEASED) {
 		if (event->button == BTN_LEFT) {
 			counts->releases++;
 		} else {

@@ -227,6 +227,33 @@ class RuntimeLauncherTests(unittest.TestCase):
                 "WLR_BACKENDS": "wayland",
             })
 
+    def test_private_wlroots_follows_the_pinned_library_name(self):
+        """wlroots 0.18 builds libwlroots-0.18.so, not libwlroots.so.12: the launcher must still put the private
+        build first on the compositor's library path (otherwise the Rack Sway cannot start)."""
+        project = self.work / "project"
+        for name in ("bin", "config", "patches"):
+            shutil.copytree(ROOT / name, project / name)
+        library = (project / "patches/WLROOTS_LIBRARY").read_text().strip() \
+            if (project / "patches/WLROOTS_LIBRARY").exists() else "libwlroots.so.12"
+        build = project / "vendor/wlroots/build"
+        build.mkdir(parents=True)
+        (build / library).write_text("")
+        sway = self.work / "sway-capture-library-path"
+        sway.write_text(
+            "#!/usr/bin/python3\n"
+            "import json, os\n"
+            "with open(os.environ['SC7_TEST_CAPTURE'], 'w') as out:\n"
+            "    json.dump(os.environ.get('LD_LIBRARY_PATH', ''), out)\n"
+        )
+        sway.chmod(0o755)
+        capture = self.work / "library-path.json"
+        env = self.env | {"SC7_RACK_SWAY_BINARY": str(sway), "SC7_TEST_CAPTURE": str(capture)}
+        env.pop("LD_LIBRARY_PATH", None)
+        result = subprocess.run(["bash", str(project / "bin/sc7-rack")], env=env,
+                                capture_output=True, text=True, timeout=5)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(capture.read_text()).split(":")[0], str(build))
+
     def test_full_repaint_diagnostic_uses_sway_builtin_flag_only_when_requested(self):
         sway = self.work / "sway-capture-args"
         sway.write_text(

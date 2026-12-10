@@ -15,6 +15,12 @@
 #include "render/gles2.h"
 #include "types/wlr_buffer.h"
 
+/* wlroots 0.18: a GLES2 texture imported from a buffer points at a wlr_gles2_buffer, which holds the source
+ * wlr_buffer and its EGLImage (0.17 kept both on the texture). */
+#define SC7_GLES_SOURCE(gles) ((gles) && (gles)->buffer ? (gles)->buffer->buffer : NULL)
+#define SC7_GLES_IMAGE(gles) ((gles) && (gles)->buffer ? (void *)(gles)->buffer->image : NULL)
+
+
 /* The combined telemetry library provides bounded logging. Standalone
  * lifetime regressions intentionally do not need a log file. */
 extern FILE *sc7_render_trace_file(void) __attribute__((weak));
@@ -95,8 +101,8 @@ static void log_import(struct wlr_buffer *source, struct wlr_texture *texture,
         wlr_renderer_is_gles2(renderer) ? "gles2" :
         wlr_renderer_is_pixman(renderer) ? "pixman" : "other",
         source->width, source->height, (void *)texture,
-        gles ? (void *)gles->buffer : NULL, gles ? gles->tex : 0,
-        gles ? gles->target : 0, gles ? (void *)gles->image : NULL,
+        (void *)SC7_GLES_SOURCE(gles), gles ? gles->tex : 0,
+        gles ? gles->target : 0, SC7_GLES_IMAGE(gles),
         attributes->format, attributes->modifier, attributes->planes,
         source->n_locks, texture != NULL);
 }

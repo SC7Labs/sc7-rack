@@ -56,6 +56,9 @@ static struct source *source_from_buffer(struct wlr_buffer *base) {
 
 static void source_destroy(struct wlr_buffer *base) {
     struct source *source = source_from_buffer(base);
+    /* wlroots >= 0.19: destroy must call wlr_buffer_finish() (emits destroy,
+     * finishes addons). */
+    wlr_buffer_finish(base);
     close(source->dma.fd[0]);
     free(source);
 }
@@ -112,6 +115,9 @@ static void destroyed(struct wl_listener *listener, void *data) {
     struct source *source = wl_container_of(listener, source, destroyed);
     ++source->counts->destroy;
     source->counts->destroy_order = ++sequence;
+    /* wlroots >= 0.19 asserts both lists are empty once destroy is emitted. */
+    wl_list_remove(&source->released.link);
+    wl_list_remove(&source->destroyed.link);
 }
 
 static struct source *new_source(struct counts *counts, bool dma, uint32_t pixel) {
@@ -401,6 +407,10 @@ static void observe_upload(struct wlr_renderer *renderer) {
 int main(int argc, char **argv) {
     assert(argc == 2);
     struct wlr_renderer renderer = {.impl = &renderer_impl};
+    /* wlroots 0.18 client buffers subscribe to the renderer's destroy signal: initialize the signals every
+     * real renderer has (wlr_renderer_init() would also require render-pass hooks this fake does not need). */
+    wl_signal_init(&renderer.events.destroy);
+    wl_signal_init(&renderer.events.lost);
     if (!strcmp(argv[1], "success")) { success(&renderer); }
     else if (!strcmp(argv[1], "failure")) { failure(&renderer); }
     else if (!strcmp(argv[1], "repeated")) { repeated(&renderer); }
