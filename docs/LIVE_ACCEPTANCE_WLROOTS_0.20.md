@@ -38,6 +38,12 @@ upstream releases.
    readelf -d vendor/sway/build/sway/sway | grep RUNPATH   # only .../sc7-rack-upgrade/vendor/wlroots/build
    ```
 
+3. Readiness check (read-only; must end with "Ready for the live acceptance session."):
+
+   ```bash
+   ./scripts/acceptance-preflight.sh
+   ```
+
 ## The session
 
 Your production Rack (`~/projects/opensource projects/sc7-rack`, wlroots 0.17.4 / Sway 1.9)
