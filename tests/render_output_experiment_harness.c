@@ -208,12 +208,16 @@ static void target_repeated_test(void) {
 static void swapchain_observe_test(void) {
     struct wlr_buffer *buffer = new_buffer(true);
     struct wlr_swapchain swapchain = {0};
-    swapchain.slots[0] = (struct wlr_swapchain_slot){.buffer = buffer, .age = 7};
+    swapchain.slots[0] = (struct wlr_swapchain_slot){.buffer = buffer};
+    /* wlroots >= 0.19 slots have no age field: other modes must leave the
+     * whole slot byte-for-byte untouched. */
+    struct wlr_swapchain_slot before;
+    memcpy(&before, &swapchain.slots[0], sizeof(before));
     const char *modes[] = {"observe", "fresh-client", "fresh-target"};
     for (size_t index = 0; index < sizeof(modes) / sizeof(modes[0]); ++index) {
         setenv("SC7_RENDER_EXPERIMENT", modes[index], 1);
         assert(sc7_render_retire_released_outputs(&swapchain) == 0);
-        assert(swapchain.slots[0].buffer == buffer && swapchain.slots[0].age == 7);
+        assert(memcmp(&swapchain.slots[0], &before, sizeof(before)) == 0);
     }
     assert(sc7_render_retire_released_outputs(NULL) == 0);
     wlr_buffer_drop(buffer);
@@ -227,19 +231,21 @@ static void swapchain_safety_test(void) {
     for (int index = 0; index < 4; ++index) {
         buffers[index] = new_buffer(true);
         swapchain.slots[index] = (struct wlr_swapchain_slot){
-            .buffer = buffers[index], .age = index + 2,
+            .buffer = buffers[index],
         };
     }
     swapchain.slots[1].acquired = true;
     wlr_buffer_lock(buffers[1]); /* host has not released */
     wlr_buffer_lock(buffers[2]); /* lock must protect even a false acquired flag */
     swapchain.slots[3].acquired = true; /* flag must protect even zero locks */
+    struct wlr_swapchain_slot kept[4];
+    memcpy(kept, swapchain.slots, sizeof(kept));
     assert(sc7_render_retire_released_outputs(&swapchain) == 1);
-    assert(destroyed == 1 && swapchain.slots[0].buffer == NULL &&
-        swapchain.slots[0].age == 0 && !swapchain.slots[0].acquired);
+    const struct wlr_swapchain_slot empty = {0};
+    assert(destroyed == 1 && memcmp(&swapchain.slots[0], &empty, sizeof(empty)) == 0);
     for (int index = 1; index < 4; ++index) {
-        assert(swapchain.slots[index].buffer == buffers[index] &&
-            swapchain.slots[index].age == index + 2 && !buffers[index]->dropped);
+        assert(memcmp(&swapchain.slots[index], &kept[index], sizeof(kept[index])) == 0 &&
+            swapchain.slots[index].buffer == buffers[index] && !buffers[index]->dropped);
     }
     assert(sc7_render_retire_released_outputs(&swapchain) == 0);
     wlr_buffer_unlock(buffers[1]);
@@ -288,11 +294,11 @@ static void swapchain_cycles_test(void) {
     struct wlr_allocator allocator;
     struct wlr_swapchain *swapchain = new_swapchain(&allocator);
     for (int cycle = 0; cycle < 128; ++cycle) {
-        int age = -1;
         assert(sc7_render_retire_released_outputs(swapchain) == (cycle ? 1 : 0));
-        struct wlr_buffer *buffer = wlr_swapchain_acquire(swapchain, &age);
-        assert(buffer && age == 0 && buffer->n_locks == 1);
-        wlr_swapchain_set_buffer_submitted(swapchain, buffer);
+        struct wlr_buffer *buffer = wlr_swapchain_acquire(swapchain);
+        /* Fresh storage every frame (0.17: age 0): one new allocation per cycle.
+         * 0.19+ has no submission marker; the slot stays acquired until release. */
+        assert(buffer && allocated == (unsigned)cycle + 1 && buffer->n_locks == 1);
         /* Host acquires a second lock. Rack's unlock must not make it eligible
          * for retirement; only the host release clears acquired. */
         wlr_buffer_lock(buffer);
@@ -312,18 +318,17 @@ static void swapchain_failure_test(void) {
     struct wlr_allocator allocator;
     struct wlr_swapchain *swapchain = new_swapchain(&allocator);
     struct wlr_buffer *host_owned[WLR_SWAPCHAIN_CAP];
-    int age = -1;
     for (int index = 0; index < WLR_SWAPCHAIN_CAP; ++index) {
-        host_owned[index] = wlr_swapchain_acquire(swapchain, &age);
-        assert(host_owned[index] && age == 0);
+        host_owned[index] = wlr_swapchain_acquire(swapchain);
+        assert(host_owned[index] && allocated == (unsigned)index + 1);
     }
     assert(sc7_render_retire_released_outputs(swapchain) == 0);
-    assert(wlr_swapchain_acquire(swapchain, &age) == NULL);
+    assert(wlr_swapchain_acquire(swapchain) == NULL);
     assert(allocated == WLR_SWAPCHAIN_CAP && destroyed == 0);
     wlr_buffer_unlock(host_owned[0]);
     assert(sc7_render_retire_released_outputs(swapchain) == 1);
     fail_allocator = true;
-    assert(wlr_swapchain_acquire(swapchain, &age) == NULL);
+    assert(wlr_swapchain_acquire(swapchain) == NULL);
     assert(allocated == WLR_SWAPCHAIN_CAP && destroyed == 1);
     unsigned occupied = 0;
     for (int index = 0; index < WLR_SWAPCHAIN_CAP; ++index) {
@@ -335,8 +340,8 @@ static void swapchain_failure_test(void) {
     }
     assert(occupied == WLR_SWAPCHAIN_CAP - 1);
     fail_allocator = false;
-    struct wlr_buffer *recovered = wlr_swapchain_acquire(swapchain, &age);
-    assert(recovered && age == 0 && allocated == WLR_SWAPCHAIN_CAP + 1);
+    struct wlr_buffer *recovered = wlr_swapchain_acquire(swapchain);
+    assert(recovered && allocated == WLR_SWAPCHAIN_CAP + 1);
     wlr_buffer_unlock(recovered);
     for (int index = 1; index < WLR_SWAPCHAIN_CAP; ++index) {
         wlr_buffer_unlock(host_owned[index]);

@@ -72,8 +72,7 @@ int main(int argc, char **argv) {
     fixture->release.notify = buffer_release;
     wl_signal_add(&fixture->base.events.release, &fixture->release);
     struct wlr_damage_ring ring;
-    wlr_damage_ring_init(&ring);
-    wlr_damage_ring_set_bounds(&ring, 64, 64);
+    wlr_damage_ring_init(&ring); /* 0.19+: unbounded; damage is clipped per buffer */
     pixman_region32_t damage;
     pixman_region32_init(&damage);
     const char *late_trigger = getenv("SC7_TEST_LATE_TRIGGER");
@@ -83,7 +82,7 @@ int main(int argc, char **argv) {
             &fixture->base, NULL);
         assert(pass && fixture->base.n_locks == 1);
         assert(current_frame() == expected_frame);
-        wlr_damage_ring_get_buffer_damage(&ring, 0, &damage);
+        wlr_damage_ring_rotate_buffer(&ring, &fixture->base, &damage);
         assert(current_frame() == expected_frame);
         if (late_trigger && cycle == 1) {
             FILE *request = fopen(late_trigger, "w");

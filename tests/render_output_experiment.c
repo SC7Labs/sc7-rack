@@ -14,6 +14,9 @@
 extern FILE *sc7_render_trace_file(void) __attribute__((weak));
 extern uint64_t sc7_render_watch_buffer(struct wlr_buffer *) __attribute__((weak));
 extern uint64_t sc7_render_trace_time_us(void) __attribute__((weak));
+/* wlroots >= 0.19 has no swapchain age; the tracer derives it (see
+ * render_damage_trace.c). -1 when no tracer is loaded or the buffer is untracked. */
+extern int sc7_render_buffer_age(struct wlr_swapchain *, struct wlr_buffer *) __attribute__((weak));
 
 struct fresh_target {
     struct wlr_buffer base;
@@ -124,16 +127,18 @@ size_t sc7_render_retire_released_outputs(struct wlr_swapchain *swapchain) {
             continue;
         }
         uint64_t generation = watch_buffer(buffer);
+        int age = sc7_render_buffer_age ? sc7_render_buffer_age(swapchain, buffer) : -1;
         FILE *file = trace_file();
         if (file) {
             fprintf(file, "%" PRIu64 " fresh-output-retire swapchain=%p slot=%zu"
                 " buffer=%p generation=%" PRIu64 " size=%dx%d age=%d locks=%zu\n",
                 trace_time(), (void *)swapchain, index, (void *)buffer,
-                generation, buffer->width, buffer->height, slot->age, buffer->n_locks);
+                generation, buffer->width, buffer->height, age, buffer->n_locks);
         }
         /* slot_handle_release already unlinked the listener. Clear the slot
          * before dropping storage so destruction callbacks see consistent
-         * state. A replacement allocation starts at age zero/full damage. */
+         * state. A replacement allocation is new storage: age zero, and the
+         * damage ring has no history for it (full damage). */
         *slot = (struct wlr_swapchain_slot){0};
         wlr_buffer_drop(buffer);
         ++retired;

@@ -751,14 +751,97 @@ bool wlr_render_pass_submit(struct wlr_render_pass *pass) {
     return ok;
 }
 
-struct wlr_buffer *wlr_swapchain_acquire(struct wlr_swapchain *chain, int *age) {
-    static struct wlr_buffer *(*next)(struct wlr_swapchain *, int *);
+/* wlroots >= 0.19 removed swapchain buffer age (slot->age, the acquire age
+ * argument and wlr_swapchain_set_buffer_submitted). The trace keeps the 0.17
+ * definition, derived from what it observes: a buffer's age is the number of
+ * successful commits of its swapchain since that buffer was last committed
+ * (1 = it holds the previous frame), and 0 when it never was (fresh storage).
+ * 0.17 computed exactly this in wlr_swapchain_set_buffer_submitted, which its
+ * output code called after each successful commit of a swapchain buffer.
+ * Buffers are keyed by trace generation, so storage reallocated at the same
+ * address is never mistaken for an aged buffer. */
+#define SC7_AGE_CHAINS 8
+#define SC7_AGE_BUFFERS (4 * WLR_SWAPCHAIN_CAP)
+struct age_entry { uint64_t generation, submitted; };
+struct age_chain {
+    struct wlr_swapchain *chain;
+    uint64_t submits;
+    struct age_entry buffers[SC7_AGE_BUFFERS];
+    size_t next;
+};
+static struct age_chain age_chains[SC7_AGE_CHAINS];
+static size_t age_chains_next;
+
+static struct age_chain *age_chain_for(struct wlr_swapchain *chain, bool create) {
+    for (size_t i = 0; i < SC7_AGE_CHAINS; ++i) {
+        if (age_chains[i].chain == chain) { return &age_chains[i]; }
+    }
+    if (!create) { return NULL; }
+    struct age_chain *record = &age_chains[age_chains_next++ % SC7_AGE_CHAINS];
+    *record = (struct age_chain){.chain = chain};
+    return record;
+}
+
+static struct age_entry *age_entry_for(struct age_chain *record, uint64_t generation,
+        bool create) {
+    for (size_t i = 0; record && i < SC7_AGE_BUFFERS; ++i) {
+        if (record->buffers[i].generation == generation) { return &record->buffers[i]; }
+    }
+    if (!record || !create) { return NULL; }
+    struct age_entry *entry = &record->buffers[record->next++ % SC7_AGE_BUFFERS];
+    *entry = (struct age_entry){.generation = generation};
+    return entry;
+}
+
+static int age_of(const struct age_chain *record, const struct age_entry *entry) {
+    if (!record || !entry || !entry->submitted) { return 0; }
+    return (int)(record->submits - entry->submitted + 1);
+}
+
+/* -> age of `buffer` in `chain` per the definition above; -1 if untracked. */
+int sc7_render_buffer_age(struct wlr_swapchain *chain, struct wlr_buffer *buffer) {
+    uint64_t generation = watch_buffer(buffer);
+    struct age_chain *record = age_chain_for(chain, false);
+    struct age_entry *entry = age_entry_for(record, generation, false);
+    return entry ? age_of(record, entry) : -1;
+}
+
+static int buffer_age_any_chain(uint64_t generation) {
+    for (size_t i = 0; i < SC7_AGE_CHAINS; ++i) {
+        struct age_entry *entry = age_entry_for(age_chains[i].chain ? &age_chains[i] : NULL,
+            generation, false);
+        if (entry) { return age_of(&age_chains[i], entry); }
+    }
+    return -1;
+}
+
+static void record_submission(struct wlr_buffer *buffer, uint64_t generation) {
+    for (size_t i = 0; i < SC7_AGE_CHAINS; ++i) {
+        struct age_chain *record = &age_chains[i];
+        struct age_entry *entry = record->chain ?
+            age_entry_for(record, generation, false) : NULL;
+        if (!entry || !wlr_swapchain_has_buffer(record->chain, buffer)) { continue; }
+        entry->submitted = ++record->submits;
+        FILE *file = trace_file();
+        if (file) {
+            fprintf(file, "%" PRIu64 " submit chain=%p size=%dx%d buffer=%p\n",
+                now_us(), (void *)record->chain, record->chain->width,
+                record->chain->height, (void *)buffer);
+        }
+        return;
+    }
+}
+
+struct wlr_buffer *wlr_swapchain_acquire(struct wlr_swapchain *chain) {
+    static struct wlr_buffer *(*next)(struct wlr_swapchain *);
     if (!next) {
         next = dlsym(RTLD_NEXT, "wlr_swapchain_acquire");
     }
     sc7_render_retire_released_outputs(chain);
-    struct wlr_buffer *buffer = next(chain, age);
+    struct wlr_buffer *buffer = next(chain);
     uint64_t generation = watch_buffer(buffer);
+    struct age_chain *record = buffer ? age_chain_for(chain, true) : NULL;
+    int age = buffer ? age_of(record, age_entry_for(record, generation, true)) : -1;
     FILE *file = trace_file();
     if (file) {
         struct wlr_dmabuf_attributes dma;
@@ -777,19 +860,22 @@ struct wlr_buffer *wlr_swapchain_acquire(struct wlr_swapchain *chain, int *age) 
         }
         fprintf(file, "%" PRIu64 " acquire chain=%p size=%dx%d buffer=%p age=%d format=0x%08" PRIx32 " kind=%s modifier=0x%016" PRIx64 " generation=%" PRIu64 " slot=%d locks=%zu\n",
             now_us(), (void *)chain, chain->width, chain->height,
-            (void *)buffer, age ? *age : -1, chain->format.format,
+            (void *)buffer, age, chain->format.format,
             kind, modifier, generation, slot, buffer ? buffer->n_locks : 0);
     }
     return buffer;
 }
 
-void wlr_damage_ring_get_buffer_damage(struct wlr_damage_ring *ring,
-        int age, pixman_region32_t *damage) {
-    static void (*next)(struct wlr_damage_ring *, int, pixman_region32_t *);
+/* 0.19+ replaced wlr_damage_ring_get_buffer_damage(ring, age, damage) with
+ * per-buffer history: the ring returns the damage accumulated since this
+ * buffer last carried a frame. The ring no longer has a size; the buffer does. */
+void wlr_damage_ring_rotate_buffer(struct wlr_damage_ring *ring,
+        struct wlr_buffer *buffer, pixman_region32_t *damage) {
+    static void (*next)(struct wlr_damage_ring *, struct wlr_buffer *, pixman_region32_t *);
     if (!next) {
-        next = dlsym(RTLD_NEXT, "wlr_damage_ring_get_buffer_damage");
+        next = dlsym(RTLD_NEXT, "wlr_damage_ring_rotate_buffer");
     }
-    next(ring, age, damage);
+    next(ring, buffer, damage);
     /* Sway queries scene damage after starting its composed output pass.
      * wlroots' empty modeset/test passes do not query this damage ring. */
     if (active_pass) {
@@ -809,24 +895,10 @@ void wlr_damage_ring_get_buffer_damage(struct wlr_damage_ring *ring,
         pixman_region32_rectangles(damage, &count);
         const pixman_box32_t *extents = pixman_region32_extents(damage);
         fprintf(file, "%" PRIu64 " damage ring=%p size=%dx%d age=%d rects=%d box=%d,%d,%d,%d\n",
-            now_us(), (void *)ring, ring->width, ring->height, age,
+            now_us(), (void *)ring, buffer ? buffer->width : 0,
+            buffer ? buffer->height : 0, buffer_age_any_chain(watch_buffer(buffer)),
             count, extents->x1, extents->y1, extents->x2, extents->y2);
     }
-}
-
-void wlr_swapchain_set_buffer_submitted(struct wlr_swapchain *chain,
-        struct wlr_buffer *buffer) {
-    static void (*next)(struct wlr_swapchain *, struct wlr_buffer *);
-    if (!next) {
-        next = dlsym(RTLD_NEXT, "wlr_swapchain_set_buffer_submitted");
-    }
-    FILE *file = trace_file();
-    if (file) {
-        fprintf(file, "%" PRIu64 " submit chain=%p size=%dx%d buffer=%p\n",
-            now_us(), (void *)chain, chain->width, chain->height,
-            (void *)buffer);
-    }
-    next(chain, buffer);
 }
 
 bool wlr_output_commit_state(struct wlr_output *output,
@@ -836,6 +908,9 @@ bool wlr_output_commit_state(struct wlr_output *output,
         next = dlsym(RTLD_NEXT, "wlr_output_commit_state");
     }
     bool ok = next(output, state);
+    if (ok && (state->committed & WLR_OUTPUT_STATE_BUFFER) && state->buffer) {
+        record_submission(state->buffer, watch_buffer(state->buffer));
+    }
     static int last_width, last_height;
     static uint64_t resize_generation;
     if (ok && (output->width != last_width || output->height != last_height)) {
