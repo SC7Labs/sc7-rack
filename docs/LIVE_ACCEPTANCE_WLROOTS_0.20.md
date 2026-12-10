@@ -60,7 +60,11 @@ is never modified; its builds stay in place for rollback.
      `python3 tests/render_damage_tests.py` from the upgrade checkout.
    - Leave it running 30 minutes of normal use, then
      `./scripts/diagnose-live-rack.sh` and keep its output for the record.
-4. Accept: keep it. AutoPatch records the component versions at the next cycle.
+4. Accept: keep it, and say so (or mark PR #4 ready). Integration after acceptance: PR #4 merges into main after its
+   exact-head checks; AutoPatch's Rack route then moves the production checkout in place (fast-forward, rebuild, restart,
+   health check, automatic restore of the previous build on failure). That in-place move from the 0.17.4 / 1.9
+   generation was simulated on copies of the production vendor trees: both sources migrate (previous sources kept as
+   `sc7-retired-*` tags) and 29/29 test modules pass.
 
 ## Rollback (any time, about one minute)
 
