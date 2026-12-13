@@ -7,6 +7,9 @@ cleanup, motion after re-enter, and the DnD finish/cancel release helper.
 """
 
 from __future__ import annotations
+import sys as _sys
+_sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parent))
+from wlroots_library import WLROOTS_LIBRARY, WLROOTS_LINK  # noqa: E402
 
 import argparse
 from pathlib import Path
@@ -46,7 +49,7 @@ def build_client(work: Path, previous_source: Path | None = None) -> Path:
         *pkg_config("--cflags", "wayland-client", "wayland-server",
                     "pixman-1", "libdrm"),
         str(SOURCE), f"-L{BUILD}", f"-Wl,-rpath,{BUILD}",
-        "-Wl,--gc-sections", "-lwlroots",
+        "-Wl,--gc-sections", WLROOTS_LINK,
         *pkg_config("--libs", "wayland-client", "wayland-server",
                     "pixman-1", "libdrm"),
         "-o", str(binary),
@@ -75,7 +78,7 @@ def main() -> int:
     args = parser.parse_args()
     if not 1 <= args.cycles <= 10000:
         parser.error("--cycles must be 1..10000")
-    if not (BUILD / "libwlroots.so").exists():
+    if not (BUILD / WLROOTS_LIBRARY).exists():
         parser.error("build Rack-local wlroots first: ./scripts/bootstrap-wlroots.sh")
     if args.negative_control and not FIX_PATCH.is_file():
         parser.error(f"missing incremental fix patch: {FIX_PATCH}")

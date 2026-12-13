@@ -149,7 +149,11 @@ echo ""
 echo "── Bootstrapping patched wlroots (required for SC7Labs DnD) ──"
 
 WLROOTS_BUILD="$SCRIPT_DIR/vendor/wlroots/build"
-WLROOTS_LIB="$WLROOTS_BUILD/libwlroots.so.12"
+WLROOTS_LIBRARY="libwlroots.so.12"     # follows the pinned release (patches/WLROOTS_LIBRARY)
+if [[ -f "$SCRIPT_DIR/patches/WLROOTS_LIBRARY" ]]; then
+    WLROOTS_LIBRARY="$(tr -d '[:space:]' < "$SCRIPT_DIR/patches/WLROOTS_LIBRARY")"
+fi
+WLROOTS_LIB="$WLROOTS_BUILD/$WLROOTS_LIBRARY"
 
 if [[ ! -x "$SCRIPT_DIR/scripts/bootstrap-wlroots.sh" ]]; then
     echo "  ERROR: scripts/bootstrap-wlroots.sh is missing or not executable." >&2

@@ -8,7 +8,7 @@
 #   2. Clones official wlroots if vendor/wlroots is absent or incomplete
 #   3. Verifies a pinned-base, supported older-patch, or current checkout
 #   4. Applies the full patch on a fresh checkout, or authenticated upgrades
-#   5. Builds libwlroots.so.12 into vendor/wlroots/build/
+#   5. Builds the wlroots library named in patches/WLROOTS_LIBRARY into vendor/wlroots/build/
 #   6. Verifies the built library has the DnD, Wayland, Pixman, EGL, GLES2,
 #      and GBM capabilities Rack needs
 #
@@ -46,6 +46,12 @@ POINTER_MIGRATION_PATCH_FILE="$REPO_ROOT/patches/wlroots-pointer-release-fix.pat
 LEGACY_PATCH_ID_FILE="$REPO_ROOT/patches/WLROOTS_LEGACY_PATCH_ID"
 DND_MIGRATION_PATCH_FILE="$REPO_ROOT/patches/wlroots-dnd-lifetime-fix.patch"
 BASE_REV_FILE="$REPO_ROOT/patches/WLROOTS_BASE_REVISION"
+# Upstream base upgrades: an authentic checkout of the previous pinned base (any of its supported patch generations)
+# is preserved under a tag and moved to the new pin, then patched fresh. The library name follows the wlroots release.
+RETIRED_BASE_FILE="$REPO_ROOT/patches/WLROOTS_RETIRED_BASE_REVISION"
+RETIRED_PATCH_ID_FILE="$REPO_ROOT/patches/WLROOTS_RETIRED_PATCH_ID"
+RETIRED_GENERATIONS_FILE="$REPO_ROOT/patches/WLROOTS_RETIRED_GENERATIONS"
+LIBRARY_FILE="$REPO_ROOT/patches/WLROOTS_LIBRARY"
 UPSTREAM_URL="https://gitlab.freedesktop.org/wlroots/wlroots.git"
 
 FORCE_REBUILD=false
@@ -119,6 +125,60 @@ verify_patched_source() {
          "$SOURCE_PATCH_ID" == "$PREVIOUS_PATCH_ID" ||
          "$SOURCE_PATCH_ID" == "$LEGACY_PATCH_ID" ) ]] \
         || die "wlroots changes do not match a supported SC7Labs patch"
+}
+
+retired_generations() {
+    # "<base> <patch-id>" lines: patches/WLROOTS_RETIRED_GENERATIONS (every supported earlier generation, e.g. the
+    # 0.17.4 production Rack moving straight to the current pin), then the older single-base files.
+    if [[ -f "$RETIRED_GENERATIONS_FILE" ]]; then
+        grep -vE '^[[:space:]]*(#|$)' "$RETIRED_GENERATIONS_FILE"
+    fi
+    if [[ -f "$RETIRED_BASE_FILE" && -f "$RETIRED_PATCH_ID_FILE" ]]; then
+        local base
+        base="$(tr -d '[:space:]' < "$RETIRED_BASE_FILE")"
+        for id in "$(tr -d '[:space:]' < "$RETIRED_PATCH_ID_FILE")" "$CURSOR_PATCH_ID" "$INPUT_PATCH_ID" \
+                  "$PREVIOUS_PATCH_ID" "$LEGACY_PATCH_ID"; do
+            [[ -n "$id" ]] && printf '%s %s\n' "$base" "$id"
+        done
+    fi
+    return 0
+}
+
+move_retired_base_source() {
+    # -> 0 when the checkout was moved from a supported earlier generation to the pinned base, 1 when there is
+    # nothing to move. A checkout on a known base whose changes match no supported patch stops the bootstrap.
+    local retired="" retired_id head actual_id base id on_known_base=false
+    head="$(git -C "$WLROOTS_DIR" rev-parse HEAD 2>/dev/null)" || return 1
+    git -C "$WLROOTS_DIR" merge-base --is-ancestor "$PINNED_SHA" "$head" 2>/dev/null && return 1
+    while read -r base id; do
+        [[ "$base" =~ ^[0-9a-f]{40}$ && "$id" =~ ^[0-9a-f]{40}$ ]] || die "Retired wlroots generation metadata is invalid"
+        git -C "$WLROOTS_DIR" merge-base --is-ancestor "$base" "$head" 2>/dev/null || continue
+        on_known_base=true
+        if [[ "$head" == "$base" ]]; then
+            retired="$base"; break
+        fi
+        actual_id="$(git -C "$WLROOTS_DIR" diff --binary "$base" "$head" | git patch-id --stable | awk '{print $1}')"
+        if [[ "$actual_id" == "$id" ]]; then
+            retired="$base"; retired_id="$id"; break
+        fi
+    done < <(retired_generations)
+    if [[ -z "$retired" ]]; then
+        [[ "$on_known_base" == true ]] && die "wlroots changes on the retired base do not match a supported SC7Labs patch"
+        return 1
+    fi
+    git -C "$WLROOTS_DIR" diff --quiet && git -C "$WLROOTS_DIR" diff --cached --quiet \
+        || die "wlroots has uncommitted tracked source changes; the base upgrade preserves owner work and stops"
+    info "Moving the authentic wlroots source from the retired base ${retired:0:12} to $PINNED_SHA..."
+    git -C "$WLROOTS_DIR" tag -f "sc7-retired-${head:0:12}" "$head" >/dev/null \
+        || die "Could not preserve the retired wlroots source"
+    if ! git -C "$WLROOTS_DIR" cat-file -e "$PINNED_SHA^{commit}" 2>/dev/null; then
+        git -C "$WLROOTS_DIR" fetch --depth=1 origin "$PINNED_SHA" \
+            || die "Could not fetch pinned SHA $PINNED_SHA from upstream"
+    fi
+    git -C "$WLROOTS_DIR" checkout -q -B working-dnd-transport "$PINNED_SHA" \
+        || die "Could not check out the new pinned base"
+    rm -f -- "$BUILD_DIR/.sc7-patch-id"
+    info "Previous source kept as tag sc7-retired-${head:0:12}."
 }
 
 apply_authenticated_migration() {
@@ -266,7 +326,20 @@ LEGACY_PATCH_ID="$(tr -d '[:space:]' < "$LEGACY_PATCH_ID_FILE")"
 
 # ─── Step 1: Check build cache (skip if already done and not forced) ──────────
 
-BUILT_LIB="$BUILD_DIR/libwlroots.so.12"
+WLROOTS_LIBRARY="libwlroots.so.12"
+if [[ -f "$LIBRARY_FILE" ]]; then
+    WLROOTS_LIBRARY="$(tr -d '[:space:]' < "$LIBRARY_FILE")"
+    [[ "$WLROOTS_LIBRARY" =~ ^libwlroots[-.0-9a-z]*\.so[.0-9]*$ ]] || die "WLROOTS_LIBRARY is invalid"
+fi
+BUILT_LIB="$BUILD_DIR/$WLROOTS_LIBRARY"
+# The Rack is a nested compositor: only the Wayland and headless backends, no Xwayland (config/config disables it and
+# util/stubs.c stands in for the rest). From wlroots 0.18 Meson accepts an explicit empty backend list; pinning it keeps
+# the build independent of which -dev packages happen to be installed (an X11 or Xwayland build would also collide
+# with the stubs). wlroots 0.17.4 rejects -Dbackends=wayland, so it keeps its auto-detected configuration.
+MESON_OPTIONS=(--buildtype=release -Dexamples=false -Drenderers=gles2 -Dallocators=gbm)
+if [[ "$WLROOTS_LIBRARY" != "libwlroots.so.12" ]]; then
+    MESON_OPTIONS+=(-Dxwayland=disabled -Dbackends=)
+fi
 BUILT_PATCH_ID_FILE="$BUILD_DIR/.sc7-patch-id"
 if [[ "$FORCE_REBUILD" == "false" && -f "$BUILT_LIB" ]]; then
     [[ -d "$WLROOTS_DIR/.git" ]] \
@@ -324,6 +397,8 @@ fi
 
 # ─── Step 3: Verify HEAD matches pinned SHA before patching ──────────────────
 
+move_retired_base_source || true
+
 CURRENT_HEAD="$(git -C "$WLROOTS_DIR" rev-parse HEAD)"
 CURRENT_BRANCH="$(git -C "$WLROOTS_DIR" rev-parse --abbrev-ref HEAD 2>/dev/null || echo "detached")"
 
@@ -368,10 +443,7 @@ if [[ ! -f "$BUILD_DIR/build.ninja" ]]; then
     # Do NOT pass -Dbackends=wayland — that value is not valid in 0.17.4.
     # Do NOT pass --prefix=/usr — build stays local, never installed system-wide.
     if ! meson setup \
-        --buildtype=release \
-        -Dexamples=false \
-        -Drenderers=gles2 \
-        -Dallocators=gbm \
+        "${MESON_OPTIONS[@]}" \
         "$BUILD_DIR" \
         "$WLROOTS_DIR"; then
         # A prior interrupted setup may leave Meson metadata without a build
@@ -385,8 +457,7 @@ if [[ ! -f "$BUILD_DIR/build.ninja" ]]; then
         [[ -d "$BUILD_DIR/meson-private" ]] \
             || die "meson setup did not create build.ninja"
         info "Recovering incomplete Meson configuration..."
-        meson setup --wipe --buildtype=release -Dexamples=false \
-            -Drenderers=gles2 -Dallocators=gbm \
+        meson setup --wipe "${MESON_OPTIONS[@]}" \
             "$BUILD_DIR" "$WLROOTS_DIR" \
             || die "meson setup failed after recovering incomplete build"
     fi
@@ -398,8 +469,7 @@ else
     # generated Meson output for every rebuild so newly installed EGL/GBM/
     # GLES2 packages are probed afresh. The patched source is preserved.
     info "Refreshing wlroots Meson configuration with fresh dependency probes..."
-    meson setup --wipe --buildtype=release -Dexamples=false \
-        -Drenderers=gles2 -Dallocators=gbm "$BUILD_DIR" "$WLROOTS_DIR" \
+    meson setup --wipe "${MESON_OPTIONS[@]}" "$BUILD_DIR" "$WLROOTS_DIR" \
         || die "meson setup failed while refreshing renderer features"
 fi
 

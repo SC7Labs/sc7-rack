@@ -113,7 +113,9 @@ elif name in ("bootstrap-wlroots.sh", "bootstrap-sway.sh"):
     if os.environ.get("SC7_TEST_BUILD_FAIL") == component:
         sys.exit(44)
     if component == "wlroots":
-        output = root / "vendor/wlroots/build/libwlroots.so.12"
+        name_file = root / "patches/WLROOTS_LIBRARY"
+        name = name_file.read_text().strip() if name_file.is_file() else "libwlroots.so.12"
+        output = root / "vendor/wlroots/build" / name
         output.parent.mkdir(parents=True, exist_ok=True)
         output.touch()
     else:

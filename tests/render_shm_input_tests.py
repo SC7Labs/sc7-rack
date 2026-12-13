@@ -1,5 +1,8 @@
 """Exercise diagnostic capability gating through real Wayland registries."""
 from __future__ import annotations
+import sys as _sys
+_sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parent))
+from wlroots_library import WLROOTS_LIBRARY, WLROOTS_LINK  # noqa: E402
 
 import os
 from pathlib import Path
@@ -33,7 +36,7 @@ class RenderShmInputTests(unittest.TestCase):
                         "-o", str(cls.preload), "-ldl"], check=True)
         subprocess.run([*common, "-Wl,--export-dynamic",
                         str(ROOT / "tests/render_shm_input_harness.c"),
-                        "-o", str(cls.client), "-L", str(cls.library), "-lwlroots",
+                        "-o", str(cls.client), "-L", str(cls.library), WLROOTS_LINK,
                         *libs], check=True)
 
     @classmethod

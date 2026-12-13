@@ -1,5 +1,8 @@
 """Compile the authenticated production Sway filter and exercise real protocols."""
 from __future__ import annotations
+import sys as _sys
+_sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parent))
+from wlroots_library import WLROOTS_LIBRARY, WLROOTS_LINK  # noqa: E402
 
 import os
 from pathlib import Path
@@ -104,9 +107,9 @@ class SwayShmPolicyTests(unittest.TestCase):
             unit.write_text(FIXTURE + policy + FIXTURE_EXPORT)
             for xwayland in (False, True):
                 client = work / f"client-{production}-{xwayland}"
-                subprocess.run([*common, f"-DHAVE_XWAYLAND={int(xwayland)}", str(unit),
+                subprocess.run([*common, f"-DHAVE_XWAYLAND={int(xwayland)}", f"-DWLR_HAS_XWAYLAND={int(xwayland)}", str(unit),
                                 str(ROOT / "tests/sway_shm_policy_harness.c"), "-o", str(client),
-                                "-L", str(cls.library), "-lwlroots", *libs], check=True)
+                                "-L", str(cls.library), WLROOTS_LINK, *libs], check=True)
                 cls.clients[production, xwayland] = client
 
     @classmethod

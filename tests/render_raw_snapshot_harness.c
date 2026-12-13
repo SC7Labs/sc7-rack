@@ -26,6 +26,11 @@ static struct source *from_buffer(struct wlr_buffer *buffer) {
 }
 
 static void destroy(struct wlr_buffer *buffer) {
+    wl_list_remove(&from_buffer(buffer)->release.link);
+    wl_list_init(&from_buffer(buffer)->release.link); /* the test removes it again */
+    /* wlroots >= 0.19: destroy must call wlr_buffer_finish() (emits destroy,
+     * finishes addons). */
+    wlr_buffer_finish(buffer);
     from_buffer(buffer)->destroys++;
 }
 

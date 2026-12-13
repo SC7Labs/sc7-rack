@@ -1,0 +1,5 @@
+# Supported earlier Rack Sway generations: "<pinned base> <patch-id of base..patched HEAD>" (bootstrap-sway.sh).
+# 1.9 (sc7-rack main up to 12e7213, the installed production Rack)
+1a3cfc50c15124c2be18c025e609112ee15de4aa 9229f9b9c0cca9751c00db0ced0d5eac2b38fe6b
+# 1.11 (upgrade step 2)
+990b23c0e584114c3694447344d6bbf44b2d748f d22322bd1b3959430c316a5948f530e8df0650d4

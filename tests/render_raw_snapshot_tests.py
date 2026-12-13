@@ -5,6 +5,9 @@ Synthetic buffers exercise unavailable/rejected access, malformed layouts,
 bounded capture, cleanup and repeated use without a GPU or raw-FD mapping.
 """
 from __future__ import annotations
+import sys as _sys
+_sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parent))
+from wlroots_library import WLROOTS_LIBRARY, WLROOTS_LINK  # noqa: E402
 
 import os
 from pathlib import Path
@@ -24,7 +27,7 @@ class RawSnapshotTests(unittest.TestCase):
         cls.directory = Path(cls.work.name)
         cls.client = cls.directory / "snapshot-client"
         cls.library = ROOT / "vendor/wlroots/build"
-        if not (cls.library / "libwlroots.so").is_file():
+        if not (cls.library / WLROOTS_LIBRARY).is_file():
             raise RuntimeError("build the pinned local wlroots before snapshot tests")
         cflags = shlex.split(subprocess.check_output(
             ["pkg-config", "--cflags", "pixman-1", "wayland-server", "libdrm"], text=True))
@@ -35,7 +38,7 @@ class RawSnapshotTests(unittest.TestCase):
                    "-I", str(ROOT / "vendor/wlroots/build/include"), *cflags,
                    str(ROOT / "tests/render_raw_snapshot.c"),
                    str(ROOT / "tests/render_raw_snapshot_harness.c"),
-                   "-o", str(cls.client), "-L", str(cls.library), "-lwlroots", *libs]
+                   "-o", str(cls.client), "-L", str(cls.library), WLROOTS_LINK, *libs]
         subprocess.run(command, check=True)
 
     @classmethod

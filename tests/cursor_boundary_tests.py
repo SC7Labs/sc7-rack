@@ -6,6 +6,9 @@ sources. Only host Wayland requests are intercepted; no desktop input is used.
 """
 
 from __future__ import annotations
+import sys as _sys
+_sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parent))
+from wlroots_library import WLROOTS_LIBRARY, WLROOTS_LINK  # noqa: E402
 
 import argparse
 import os
@@ -36,14 +39,15 @@ def build_client(work: Path, previous_dnd: Path | None = None) -> Path:
     command = [
         "cc", "-std=gnu11", "-O2", "-Wall", "-Wextra", "-Werror",
         "-Wno-unused-parameter", "-ffunction-sections", "-fdata-sections",
-        "-DWLR_USE_UNSTABLE", *flags,
+        "-DWLR_USE_UNSTABLE", "-DWLR_PRIVATE=", *flags,   # compiles wlroots internals, as its build does
         *(f"-I{path}" for path in (
             WLROOTS, WLROOTS / "include", BUILD, BUILD / "include",
             BUILD / "protocol")),
         *pkg_config("--cflags", "wayland-client", "wayland-server",
                     "pixman-1", "libdrm"),
-        str(CLIENT), f"-L{BUILD}", f"-Wl,-rpath,{BUILD}",
-        "-Wl,--gc-sections", "-lwlroots",
+        str(CLIENT), *[str(x) for x in [BUILD / "protocol/linux-drm-syncobj-v1-protocol.c"] if x.is_file()],
+        f"-L{BUILD}", f"-Wl,-rpath,{BUILD}",
+        "-Wl,--gc-sections", WLROOTS_LINK,
         *pkg_config("--libs", "wayland-client", "wayland-server",
                     "pixman-1", "libdrm"),
         "-o", str(binary),
@@ -80,7 +84,7 @@ def main() -> int:
     args = parser.parse_args()
     if not 100 <= args.cycles <= 10000:
         parser.error("--cycles must be 100..10000")
-    if not (BUILD / "libwlroots.so").exists():
+    if not (BUILD / WLROOTS_LIBRARY).exists():
         parser.error("build Rack-local wlroots first: ./scripts/bootstrap-wlroots.sh")
     if args.negative_control and not FIX_PATCH.is_file():
         parser.error(f"missing incremental cursor fix patch: {FIX_PATCH}")

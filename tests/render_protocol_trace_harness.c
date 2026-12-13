@@ -176,6 +176,9 @@ static const struct wl_buffer_listener buffer_listener = {buffer_release};
 
 struct internal_buffer { struct wlr_buffer base; };
 static void internal_destroy(struct wlr_buffer *buffer) {
+    /* wlroots >= 0.19: an implementation's destroy must call
+     * wlr_buffer_finish(), which emits the destroy signal. */
+    wlr_buffer_finish(buffer);
     free(buffer);
 }
 static const struct wlr_buffer_impl internal_impl = {.destroy = internal_destroy};

@@ -42,9 +42,9 @@ static void handle_button(struct wl_listener *listener, void *data) {
 		fprintf(stderr, "unexpected button 0x%x\n", event->button);
 		exit(1);
 	}
-	if (event->state == WLR_BUTTON_PRESSED) {
+	if (event->state == WL_POINTER_BUTTON_STATE_PRESSED) {
 		counts->presses++;
-	} else if (event->state == WLR_BUTTON_RELEASED) {
+	} else if (event->state == WL_POINTER_BUTTON_STATE_RELEASED) {
 		counts->releases++;
 	} else {
 		fprintf(stderr, "unexpected button state %u\n", event->state);

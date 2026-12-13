@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Check diagnostic resource experiments against pinned real wlroots lifetimes."""
 
+import sys as _sys
+_sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parent))
+from wlroots_library import WLROOTS_LIBRARY, WLROOTS_LINK  # noqa: E402
 from pathlib import Path
 import os
 import shlex
@@ -16,7 +19,7 @@ VENDOR = ROOT / "vendor/wlroots"
 class RenderOutputExperimentTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        if not (VENDOR / "build/libwlroots.so").exists():
+        if not (VENDOR / "build" / WLROOTS_LIBRARY).exists():
             raise unittest.SkipTest("build pinned local wlroots before lifetime tests")
         # Temporary mounts may be noexec; match the other compiled harnesses.
         cls.workspace = tempfile.TemporaryDirectory(prefix=".sc7-render-output-", dir=ROOT)
@@ -32,7 +35,7 @@ class RenderOutputExperimentTests(unittest.TestCase):
             str(ROOT / "tests/render_output_experiment_harness.c"),
             "-L", str(VENDOR / "build"),
             f"-Wl,-rpath,{VENDOR / 'build'}", "-Wl,--wrap=calloc",
-            "-lwlroots", *flags, "-o", str(cls.binary),
+            WLROOTS_LINK, *flags, "-o", str(cls.binary),
         ]
         compiled = subprocess.run(command, text=True, capture_output=True)
         if compiled.returncode:

@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Exercise repeated clipboard handoffs in an isolated nested Wayland Rack."""
 
+import sys as _sys
+_sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parent))
+from wlroots_library import WLROOTS_LIBRARY, WLROOTS_LINK  # noqa: E402
 import os
 from pathlib import Path
 import shutil
@@ -71,7 +74,7 @@ def stop_exact(process: subprocess.Popen) -> None:
 
 @unittest.skipUnless(
     all(shutil.which(name) for name in ("sway", "wl-copy", "wl-paste"))
-    and BRIDGE.is_file() and (WLROOTS_BUILD / "libwlroots.so.12").is_file()
+    and BRIDGE.is_file() and (WLROOTS_BUILD / WLROOTS_LIBRARY).is_file()
     and RACK_SWAY.is_file(),
     "Sway, wl-clipboard, bridge, and patched Rack builds required",
 )
@@ -93,8 +96,8 @@ class IsolatedClipboardReliabilityTests(unittest.TestCase):
                 XDG_CONFIG_HOME=temp,
                 WLR_RENDERER="pixman",
                 WLR_LIBINPUT_NO_DEVICES="1",
-                LD_LIBRARY_PATH=str(WLROOTS_BUILD),
             )
+            # only the nested Rack compositor uses the private wlroots; the host is the distribution Sway
             for name in ("WAYLAND_DISPLAY", "DISPLAY", "SWAYSOCK", "I3SOCK"):
                 base_env.pop(name, None)
 
@@ -117,7 +120,8 @@ class IsolatedClipboardReliabilityTests(unittest.TestCase):
                         self.skipTest("sandbox blocks local Wayland sockets")
                     raise
 
-                nested_env = dict(base_env, WLR_BACKENDS="wayland", WAYLAND_DISPLAY=host_socket.name)
+                nested_env = dict(base_env, WLR_BACKENDS="wayland", WAYLAND_DISPLAY=host_socket.name,
+                                  LD_LIBRARY_PATH=str(WLROOTS_BUILD))
                 before = wayland_sockets(runtime)
                 nested = subprocess.Popen(
                     [str(RACK_SWAY), "-c", str(config)], env=nested_env,

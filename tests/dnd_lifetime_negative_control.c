@@ -4,10 +4,6 @@
 
 #include <sys/socket.h>
 
-bool renderer_bind_buffer(struct wlr_renderer *r, struct wlr_buffer *buffer) {
-	return false;
-}
-
 int64_t get_current_time_msec(void) {
 	return 1;
 }
@@ -22,8 +18,10 @@ int main(void) {
 	if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sockets) != 0) return 1;
 	struct wlr_wl_backend backend = {0};
 	backend.remote_display = wl_display_connect_to_fd(sockets[0]);
-	backend.local_display = wl_display_create();
-	if (!backend.remote_display || !backend.local_display) return 2;
+	/* wlroots 0.18: the backend knows the compositor's event loop, not its display */
+	struct wl_display *local_display = wl_display_create();
+	if (!backend.remote_display || !local_display) return 2;
+	backend.event_loop = wl_display_get_event_loop(local_display);
 	wl_list_init(&backend.dnd_offers);
 	wl_list_init(&backend.outputs);
 	wl_list_init(&backend.seats);
@@ -42,7 +40,7 @@ int main(void) {
 	wl_list_for_each(ho, &backend.dnd_offers, link) live++;
 	if (live != 120) return 4;
 
-	struct wlr_seat *local_seat = wlr_seat_create(backend.local_display, "old-dnd-test");
+	struct wlr_seat *local_seat = wlr_seat_create(local_display, "old-dnd-test");
 	if (!local_seat) return 5;
 	struct wl_data_offer *offer = (struct wl_data_offer *)wl_proxy_create(
 		(struct wl_proxy *)backend.remote_display, &wl_data_offer_interface);
@@ -74,7 +72,7 @@ int main(void) {
 	wlr_data_source_destroy(local_seat->drag_source);
 	finish_seat_dnd(&host_seat);
 	wlr_seat_destroy(local_seat);
-	wl_display_destroy(backend.local_display);
+	wl_display_destroy(local_display);
 	wl_display_disconnect(backend.remote_display);
 	close(sockets[1]);
 	return 0;
