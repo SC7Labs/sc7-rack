@@ -90,7 +90,7 @@ static void capture_pre_submit(uint64_t frame) {
     const char *trigger = getenv("SC7_RENDER_CAPTURE_TRIGGER");
     const char *directory = getenv("SC7_RENDER_CAPTURE_DIR");
     if (!trigger || !*trigger || !directory || !*directory ||
-            access(trigger, F_OK) != 0 || !active_renderer || !active_buffer ||
+            !active_renderer || !active_buffer ||
             !active_scene_frame) {
         return;
     }
@@ -99,8 +99,9 @@ static void capture_pre_submit(uint64_t frame) {
      * than pair the final output with an incomplete set of client inputs. */
     if (inputs && strcmp(inputs, "1") == 0 && input_capture_frame != frame &&
             capture_attempts < 8) { return; }
-    /* One trigger captures one completed render pass before output commit. */
-    unlink(trigger);
+    /* Claim the trigger in one filesystem operation, after the frame checks.
+     * A missing trigger or failed removal must not start a capture. */
+    if (unlink(trigger) != 0) { return; }
     uint32_t width = active_buffer->width, height = active_buffer->height;
     FILE *log = trace_file();
     if (capture_attempts++ >= 8) {
