@@ -230,7 +230,7 @@ The top-left quadrant hosts hardware GPU diagnostics. SC7 Rack supports configur
 | `auto` | Auto-detects Intel / NVIDIA / AMD | Default (recommended) |
 | `intel` | `sudo -n intel_gpu_top` | **Hardware tested & validated** (Intel Arc) |
 | `nvidia` | `nvidia-smi -l 1` or `nvtop` | Provider abstraction ready (future validation required) |
-| `amd` | `radeontop` | Provider abstraction ready (future validation required) |
+| `amd` | `radeontop -c` | Hardware tested on AMD Radeon integrated graphics (Ryzen 9 9950X3D): load, memory and clocks, colour output |
 | `custom` | Configurable via `--gpu-command` | Supported |
 
 ---

@@ -175,7 +175,7 @@ resolve_gpu_command() {
             ;;
         amd)
             if command -v radeontop >/dev/null 2>&1; then
-                echo "radeontop"
+                echo "radeontop -c"
             else
                 echo "printf '%s\\n' 'radeontop is not installed.' 'This pane is available as a terminal.'"
             fi
@@ -195,7 +195,7 @@ resolve_gpu_command() {
             elif command -v nvtop >/dev/null 2>&1; then
                 echo "nvtop"
             elif command -v radeontop >/dev/null 2>&1; then
-                echo "radeontop"
+                echo "radeontop -c"
             else
                 echo "printf '%s\\n' 'No supported GPU monitor found (intel_gpu_top / nvidia-smi / nvtop / radeontop).' 'This pane is available as a terminal.'"
             fi

@@ -45,3 +45,6 @@ jobs:
 
       - name: Run isolated launcher regressions
         run: python3 tests/install_launcher_tests.py
+
+      - name: Run GPU provider command regressions
+        run: python3 tests/gpu_provider_tests.py
