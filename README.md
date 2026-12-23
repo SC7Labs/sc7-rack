@@ -146,6 +146,7 @@ password, and nothing else. It is written to `/etc/sudoers.d/sc7-intel-gpu-top` 
 program is the system's own file (owned by root, not writable by anyone else), and only after
 `visudo` has accepted it. `./uninstall.sh` removes the rule; if it cannot, it prints the command
 to do so. To remove it by hand: `sudo rm -f /etc/sudoers.d/sc7-intel-gpu-top`.
+
 **Upgrading:** earlier installers could add this rule without asking, for whichever
 `intel_gpu_top` came first in `PATH`. Check it with `sudo cat /etc/sudoers.d/sc7-intel-gpu-top`.
 If it names anything other than `/usr/bin/intel_gpu_top`, remove it with the command above; a
