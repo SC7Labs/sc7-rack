@@ -235,7 +235,7 @@ fi
 # shellcheck source=scripts/intel-gpu-sudo.sh
 source "$SCRIPT_DIR/scripts/intel-gpu-sudo.sh"
 if [[ "$WITH_INTEL_GPU_SUDO" == true ]]; then
-    sc7_igt_install || echo "WARNING: continuing without the intel_gpu_top sudo rule; the Intel GPU pane will ask for a password." >&2
+    sc7_igt_install || echo "WARNING: continuing without the intel_gpu_top sudo rule; the Intel GPU pane will not work until it is added." >&2
 elif [[ -e "$SC7_IGT_BIN" ]]; then
     echo "intel_gpu_top is installed. The Intel GPU pane needs a sudo rule for it;"
     echo "  to add it, run: ./install.sh --with-intel-gpu-sudo   (see README, 'Intel GPU pane and sudo')"
@@ -250,7 +250,7 @@ CONFIG_DEST="$XDG_CONFIG_HOME/sc7-rack/config"
 if [[ -f "$CONFIG_DEST" && "$(<"$SCRIPT_DIR/config/config")" != "$(<"$CONFIG_DEST")" ]]; then
     printf -v CONFIG_BACKUP '%s.bak-%(%Y%m%d-%H%M%S)T' "$CONFIG_DEST" -1
     cp -p "$CONFIG_DEST" "$CONFIG_BACKUP"
-    echo "Your changed Rack config was saved as $CONFIG_BACKUP before the new one was installed."
+    echo "The existing Rack config differed from the one being installed; it was saved as $CONFIG_BACKUP."
 fi
 cp "$SCRIPT_DIR/config/config" "$CONFIG_DEST"
 cp "$SCRIPT_DIR/config/inner.sh" "$XDG_CONFIG_HOME/sc7-rack/inner.sh"

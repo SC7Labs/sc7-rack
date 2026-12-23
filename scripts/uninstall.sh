@@ -75,13 +75,18 @@ CONFIG_DIR="$XDG_CONFIG_HOME/sc7-rack"
 if [[ "$PURGE" == "true" ]]; then
     echo "Purging configuration directory $CONFIG_DIR..."
     rm -rf "$CONFIG_DIR"
-    echo "✓ SC7 Rack completely uninstalled and purged."
+    if [[ "$SUDO_RULE_LEFT" == true ]]; then
+        echo "SC7 Rack uninstalled and purged, except one system file that may remain: the intel_gpu_top sudo rule (see the note above)."
+    else
+        echo "✓ SC7 Rack completely uninstalled and purged."
+    fi
 else
     if [[ -d "$CONFIG_DIR" ]]; then
         echo "Preserved configuration at $CONFIG_DIR (use --purge to remove)."
     fi
-    echo "✓ SC7 Rack uninstalled successfully."
-fi
-if [[ "$SUDO_RULE_LEFT" == true ]]; then
-    echo "  One system file may remain: the intel_gpu_top sudo rule (see the note above)."
+    if [[ "$SUDO_RULE_LEFT" == true ]]; then
+        echo "SC7 Rack uninstalled, except one system file that may remain: the intel_gpu_top sudo rule (see the note above)."
+    else
+        echo "✓ SC7 Rack uninstalled successfully."
+    fi
 fi

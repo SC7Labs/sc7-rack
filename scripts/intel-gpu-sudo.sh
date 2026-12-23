@@ -16,19 +16,19 @@ SC7_IGT_BIN=/usr/bin/intel_gpu_top
 SC7_IGT_SUDOERS=/etc/sudoers.d/sc7-intel-gpu-top
 
 # System tools by absolute path: neither PATH nor a shell function of the same name
-# decides what the checks below see. (The tests replace these five helpers.)
+# decides what the checks below see. (The tests replace these helpers.)
 sc7_igt_id() { /usr/bin/id -un; }
 sc7_igt_stat() { /usr/bin/stat -c "$1" -- "$2"; }
 sc7_igt_realpath() { /usr/bin/readlink -f -- "$1"; }
 sc7_igt_is_file() { [[ -f "$1" ]]; }
 sc7_igt_sudo() { /usr/bin/sudo "$@"; }
-sc7_igt_mktemp() { /usr/bin/mktemp; }
 
 sc7_igt_user() {
     local user
+    local LC_ALL=C
     user="$(sc7_igt_id)" || return 1
-    [[ "$user" =~ ^[a-z_][a-z0-9_-]*\$?$ ]] || {
-        echo "intel_gpu_top sudo rule: unexpected user name '$user'." >&2
+    [[ "$user" != root && "$user" =~ ^[a-z_][a-z0-9_-]*\$?$ ]] || {
+        echo "intel_gpu_top sudo rule: run this as your normal desktop user (got '$user')." >&2
         return 1
     }
     printf '%s\n' "$user"
@@ -55,23 +55,23 @@ sc7_igt_rule() {
 }
 
 sc7_igt_install() {
-    local rule staged="$SC7_IGT_SUDOERS.new" tmp
+    local rule staged="$SC7_IGT_SUDOERS.new"
     sc7_igt_validate || return 1
     rule="$(sc7_igt_rule)" || return 1
     echo "Installing the sudo rule for intel_gpu_top (your password may be asked):"
     echo "  $rule"
-    tmp="$(sc7_igt_mktemp)" || return 1
-    printf '%s\n' "$rule" > "$tmp"
-    # sudo ignores names containing ".", so the staged file grants nothing until it is renamed.
-    if sc7_igt_sudo install -o root -g root -m 0440 -- "$tmp" "$staged" \
-        && sc7_igt_sudo visudo -cf "$staged" >/dev/null \
-        && sc7_igt_sudo mv -f -- "$staged" "$SC7_IGT_SUDOERS"; then
-        rm -f -- "$tmp"
+    # The rule reaches root through a pipe, not through a temporary file that another process
+    # could change while the password is typed. sudo ignores names containing ".", so the
+    # staged file grants nothing until it is renamed.
+    if printf '%s\n' "$rule" | sc7_igt_sudo /usr/bin/install -o root -g root -m 0440 -- /dev/stdin "$staged" \
+        && [[ "$(sc7_igt_sudo /usr/bin/cat -- "$staged")" == "$rule" ]] \
+        && sc7_igt_sudo /usr/sbin/visudo -cf "$staged" >/dev/null \
+        && sc7_igt_sudo /usr/bin/mv -f -- "$staged" "$SC7_IGT_SUDOERS"; then
         echo "Sudo rule installed: $SC7_IGT_SUDOERS"
         return 0
     fi
-    rm -f -- "$tmp"
-    sc7_igt_sudo rm -f -- "$staged" 2>/dev/null || true
+    # -n: a wrong password above must not lead to a second prompt just to clean up.
+    sc7_igt_sudo -n /usr/bin/rm -f -- "$staged" 2>/dev/null || true
     echo "The sudo rule was NOT installed." >&2
     return 1
 }
@@ -80,7 +80,8 @@ sc7_igt_install() {
 # otherwise says exactly what may be left and how to remove it. Never claims a removal it did not do.
 sc7_igt_remove() {
     if sc7_igt_sudo -n true 2>/dev/null || [[ -t 0 ]]; then
-        if sc7_igt_sudo rm -f -- "$SC7_IGT_SUDOERS" "$SC7_IGT_SUDOERS.new"; then
+        sc7_igt_sudo -n true 2>/dev/null || echo "Removing the intel_gpu_top sudo rule ($SC7_IGT_SUDOERS) needs your password:"
+        if sc7_igt_sudo /usr/bin/rm -f -- "$SC7_IGT_SUDOERS" "$SC7_IGT_SUDOERS.new"; then
             echo "Sudo rule removed (if it existed): $SC7_IGT_SUDOERS"
             return 0
         fi
