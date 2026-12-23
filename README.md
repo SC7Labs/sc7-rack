@@ -156,14 +156,16 @@ same time cannot leave a partial rule. `scripts/intel-gpu-sudo.sh status` prints
 |---|---|---|---|---|
 | `absent` | 0 | No rule | writes nothing | installs the rule |
 | `canonical` | 10 | The rule above, for your account | keeps it | keeps it |
-| `legacy` | 11 | Anything else, for example a rule for a program in a home directory | **removes it** | replaces it |
+| `legacy` | 11 | Anything else, for example a rule for a program in a home directory | **removes it** | replaces it, or removes it if the new rule is refused |
 | `foreign` | 12 | The rule above, for another account | leaves it alone | leaves it alone and reports it |
 | `unknown` | 13 | It could not be read without a password | prints how to check it | asks for the password |
 
 **Upgrading:** earlier installers could add this rule without asking, for whichever
 `intel_gpu_top` came first in `PATH`; a program you can modify would then run as root without a
 password. `./install.sh` removes such a rule when `sudo` needs no password at that moment. It never
-asks for one just for this: it prints a line instead. To check and clean up yourself:
+asks for one just for this: it prints a line instead. Account names with a dot or a capital letter
+are not supported: an old rule for such an account counts as `legacy`, and once it is removed the
+installer refuses to add a new one. To check and clean up yourself:
 
 ```bash
 scripts/intel-gpu-sudo.sh status
@@ -175,10 +177,11 @@ scripts/intel-gpu-sudo.sh migrate   # removes a legacy rule, and nothing else
 
 For automation:
 
-- `./uninstall.sh` always prints one line, `SC7_RACK_SUDO_RULE=<state>`. It exits with 0 for
+- `./uninstall.sh` prints one line, `SC7_RACK_SUDO_RULE=<state>`. It exits with 0 for
   `absent`, `removed` and `not-applicable` (nothing suggests that there is a rule), and with 3 for
   `left` and `unverified`: Rack is uninstalled, but a rule remains or may remain. The rule of
-  another account counts as `left`.
+  another account counts as `left`. Any other non-zero status means that it stopped early; if
+  the line is missing, the rule was not checked.
 - `./install.sh` exits with 3 when Rack is installed, but the rule you asked for was not written
   or a legacy rule could not be removed.
 - `install`, `remove`, `status` and `migrate` never ask for a password without a terminal. Their

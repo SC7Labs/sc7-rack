@@ -23,9 +23,11 @@
 #   11  status: legacy
 #   12  foreign: the rule belongs to another account, and nothing was changed
 #   13  unknown: sudo could not be used, and nothing was changed
-#   14  refused before sudo was used: the program, a system tool or the account name failed a check
+#   14  refused, no rule was written: the program, a system tool or the account name failed a check
 #   20  /etc/sudoers.d is not a directory that only root can write
-#   21  the lock on /etc/sudoers.d was not obtained within 30 seconds
+#   21  the lock on /etc/sudoers.d was not obtained within 30 seconds. Any local account that can
+#       read the directory can hold it and so block a change, but never cause one: try again, or
+#       remove the rule by hand, which needs no lock: sudo rm -f /etc/sudoers.d/sc7-intel-gpu-top
 #   22  the root program was called with something other than the canonical rule
 #   23  the staged file could not be written
 #   24  the staged file read back differently from the rule
@@ -343,8 +345,14 @@ sc7_igt_marker_clear() { /usr/bin/rm -f -- "$(sc7_igt_marker)" 2>/dev/null || tr
 
 sc7_igt_install() {
     local rule rc=0
-    sc7_igt_validate || return 14
-    rule="$(sc7_igt_rule)" || return 14
+    { sc7_igt_validate && rule="$(sc7_igt_rule)"; } || {
+        # No new rule, but an old, unsafe one must not stay active because of this refusal.
+        if sc7_igt_plausible; then
+            sc7_igt_migrate ask \
+                || echo "NOTE: an old intel_gpu_top sudo rule may still be active; check it with: scripts/intel-gpu-sudo.sh status" >&2
+        fi
+        return 14
+    }
     echo "Installing the sudo rule for intel_gpu_top (your password may be asked):"
     echo "  $rule"
     sc7_igt_run install ask || rc=$?
@@ -437,7 +445,7 @@ sc7_igt_without_opt_in() {
     return "$rc"
 }
 
-# uninstall.sh: always prints one line for automation. Returns 3 when a rule remains, or may remain.
+# uninstall.sh: prints one line for automation. Returns 3 when a rule remains, or may remain.
 sc7_igt_uninstall() {
     local rule=unverified rc=0
     if ! sc7_igt_plausible; then

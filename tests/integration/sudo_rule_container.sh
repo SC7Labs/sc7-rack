@@ -231,6 +231,24 @@ bootstrap_on
 plant <<<"$legacy"
 expect 0 "install.sh with the option" installer alice --with-intel-gpu-sudo
 check "the legacy rule was replaced" holds alice
+# The new rule is refused (no system program): the old one must not stay active because of that.
+mv "$BIN" "$WORK/hidden-program"
+plant <<<"$legacy"
+bootstrap_off
+expect 3 "install.sh with the option, refused, when sudo needs a password" installer alice --with-intel-gpu-sudo
+check "it says that the old rule may still be active" printed 'may still be active'
+bootstrap_on
+expect 3 "install.sh with the option, refused" installer alice --with-intel-gpu-sudo
+check "it says that the program is not installed" printed '/usr/bin/intel_gpu_top is not installed'
+check "it says that the old rule was removed" printed 'old, unsafe intel_gpu_top sudo rule was removed'
+check "the legacy rule was removed and none was written" no_rule
+bootstrap_off
+refused "alice's own file afterwards" as alice sudo -n /home/alice/bin/intel_gpu_top
+bootstrap_on
+canonical bob | plant
+expect 14 "a refused install with the rule of bob" library alice install
+check "the rule of bob is untouched" holds bob
+mv "$WORK/hidden-program" "$BIN"
 plant <<<"$legacy"
 expect 0 "migrate" library alice migrate
 check "the legacy rule was removed" no_rule

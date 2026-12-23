@@ -378,6 +378,26 @@ class Library(UserSide):
         done = self.run_library("sc7_igt_install", trusted=False)
         self.assertEqual((done.returncode, done.calls), (14, []))
 
+    def test_a_refused_program_does_not_keep_a_legacy_rule_active(self):
+        legacy = f'{USER} ALL=(root) NOPASSWD: /home/{USER}/bin/intel_gpu_top ""\n'
+        for tooling in (True, False):
+            self.plant(legacy)
+            done = self.run_library("sc7_igt_install", trusted=False, tooling=tooling)
+            self.assertEqual(done.returncode, 14, done.stderr)
+            self.assertEqual(list(self.dir.iterdir()), [], "the legacy rule is removed and nothing is written")
+            self.assertIn("unsafe", done.stdout)
+        self.plant('john.doe ALL=(root) NOPASSWD: /usr/bin/intel_gpu_top ""\n')
+        self.assertEqual(self.run_library("sc7_igt_install", user="john.doe").returncode, 14)
+        self.assertEqual(list(self.dir.iterdir()), [], "the same when the account name is refused")
+        self.plant(legacy)
+        done = self.run_library("sc7_igt_install", trusted=False, sudo="password")
+        self.assertEqual((done.returncode, self.content()), (14, legacy))
+        self.assertIn("may still be active", done.stderr)
+        for text in (canonical() + "\n", canonical("otheruser") + "\n"):
+            self.plant(text)
+            self.assertEqual(self.run_library("sc7_igt_install", trusted=False).returncode, 14)
+            self.assertEqual(self.content(), text)
+
     def test_install_reports_each_outcome(self):
         self.plant(canonical() + "\n")
         self.assertIn("not changed", self.run_library("sc7_igt_install").stdout)
@@ -546,6 +566,7 @@ sc7_igt_dpkg() {{
     esac
 }}
 sc7_igt_sudo() {{ echo SUDO-CALLED; }}
+sc7_igt_look() {{ echo absent; }}
 sc7_igt_id() {{ echo rackuser; }}
 {extra}
 """
@@ -645,7 +666,7 @@ sc7_igt_stat() { if [[ "$1" == %u ]]; then if [[ "$2" == */intel_gpu_top ]]; the
 class Scripts(UserSide):
     """install.sh and uninstall.sh themselves, under their own 'set -euo pipefail'."""
 
-    def stand_ins(self, *, ready=True, tooling=True, rm=None):
+    def stand_ins(self, *, ready=True, tooling=True, trusted=True, rm=None):
         """A copy of the scripts whose library ends with stand-ins for the system."""
         self.home = self.tmp / "home"
         self.home.mkdir(exist_ok=True)
@@ -657,7 +678,7 @@ class Scripts(UserSide):
 SC7_IGT_SUDOERS={self.rule}
 SC7_IGT_ROOT_TXN="$(cat {self.tmp / 'program'})"
 sc7_igt_id() {{ echo {USER}; }}
-sc7_igt_validate() {{ true; }}
+sc7_igt_validate() {{ {'true' if trusted else 'false'}; }}
 sc7_igt_exists() {{ case "$1" in */intel_gpu_top) {'true' if tooling else 'false'} ;; *) [[ -e "$1" ]] ;; esac; }}
 sc7_igt_sudo() {{ echo "$1 $2" >>{self.tmp}/sudo-calls; [[ "$1" != -n ]] || shift; {'true' if ready else 'return 1'}; case "$1" in /bin/sh) "$@" ;; esac; }}
 """)
@@ -735,6 +756,11 @@ sc7_igt_sudo() {{ echo "$1 $2" >>{self.tmp}/sudo-calls; [[ "$1" != -n ]] || shif
         self.assertEqual(done.returncode, 3)
         self.assertIn("phase-done", done.stdout, "the application is installed all the same")
         self.assertEqual(self.content(), canonical("otheruser") + "\n")
+        self.plant("legacy")
+        done = self.install_phase("true", trusted=False)
+        self.assertEqual(done.returncode, 3)
+        self.assertIn("phase-done", done.stdout)
+        self.assertEqual(list(self.dir.iterdir()), [], "a refused option removes a legacy rule, as the default does")
 
     def test_the_installer_uses_only_the_library(self):
         for name in ("install.sh", "uninstall.sh"):
