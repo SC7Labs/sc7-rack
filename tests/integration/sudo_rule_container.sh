@@ -297,12 +297,26 @@ rm -f "$RULE_FILE"
 # ── 5. Concurrency ─────────────────────────────────────────────────────────
 
 section "5. Parallel installs and removals"
-rm -f "$WORK/stop" "$WORK/samples" "$WORK/broken"
+rm -f "$WORK/stop" "$WORK/samples" "$WORK/broken" "$WORK/vanished"
+# sudo and visudo list the directory first and then open each file, without any lock. When a file is
+# removed in between, by whatever means, visudo of sudo-rs reports that it cannot open it (sudo itself
+# prints that and goes on). True only if the report $1 says this about the rule and nothing else.
+only_vanished() {
+    grep -qF "cannot open sudoers file '$RULE_FILE'" <<<"$1" \
+        && ! grep -vqE "^/etc/sudoers:[0-9:]+ syntax error: cannot open sudoers file '$RULE_FILE'\$|^@includedir /etc/sudoers\.d\$|^ *\^~+\$|^visudo: invalid sudoers file\$" <<<"$1"
+}
 (
     while [[ ! -e "$WORK/stop" ]]; do
         text="$(cat "$RULE_FILE" 2>/dev/null)"
         case "$text" in ''|"$(canonical alice)"|"$(canonical bob)") ;; *) printf 'content: %s\n' "$text" >>"$WORK/broken" ;; esac
-        report="$(visudo -c 2>&1)" || printf 'visudo: %s\n' "$report" >>"$WORK/broken"
+        if ! report="$(visudo -c 2>&1)"; then
+            # Between two transactions, that is under their lock, the configuration must be valid.
+            if only_vanished "$report" && flock -s /etc/sudoers.d visudo -c >/dev/null 2>&1; then
+                echo x >>"$WORK/vanished"
+            else
+                printf 'visudo: %s\n' "$report" >>"$WORK/broken"
+            fi
+        fi
         echo x >>"$WORK/samples"
     done
 ) &
@@ -352,7 +366,8 @@ check "installs and removals really alternated" eval '(( $(grep -c "^install ins
 sort "$WORK/codes" | uniq -c | sed 's/^/        /'
 check "every operation ended with 0 or 12 (the rule of the other account)" eval '[[ $(wc -l <"$WORK/codes") == 60 ]] && ! grep -vqE " (0|12)$" "$WORK/codes"'
 cp "$WORK/broken" "$WORK/out" 2>/dev/null || : >"$WORK/out"
-check "$(wc -l <"$WORK/samples") samples: only valid rules, and visudo -c passed each time" test ! -e "$WORK/broken"
+check "$(wc -l <"$WORK/samples") samples: only valid rules, and visudo -c never found an invalid one" test ! -e "$WORK/broken"
+[[ ! -e "$WORK/vanished" ]] || echo "        in $(wc -l <"$WORK/vanished") of them the rule was removed while visudo was reading the directory"
 : >"$WORK/out"
 rm -f "$RULE_FILE"
 
