@@ -20,7 +20,7 @@ The reference oracle is stock host COSMIC Files. SC7Labs Rack does not fork or p
 | `XDG_DATA_DIRS` | Shared system/flatpak | Shared system/flatpak | **Identical** | Complete application .desktop catalog |
 | `WAYLAND_DISPLAY` | `wayland-1` (or dynamic) | `wayland-1` (or dynamic) | **Identical** | Applications launched by Files inherit the host display |
 | `WAYLAND_SOCKET` | Normally unset | Connected socket to nested Sway during Files startup | **Isolated Connection** | COSMIC Files itself remains in the rack; its Wayland client consumes this variable before launching applications |
-| `HOME` | `/home/sc7` | `/home/sc7` | **Identical** | Preserves user profile, trash, and settings |
+| `HOME` | `/home/<user>` | `/home/<user>` | **Identical** | Preserves user profile, trash, and settings |
 
 ---
 
