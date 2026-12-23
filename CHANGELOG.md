@@ -14,6 +14,9 @@ These changes are on `main` and are not part of `v0.1.0-rc2`.
 - Security: backport of CVE-2026-121604 to the pinned wlroots 0.17.4 (#2).
 - Clipboard: a plain folder or file path copied in the Rack stays plain text on the host and is no longer
   offered as a file list.
+- The built `bin/sc7-clipboard-bridge` is no longer in the repository; `./install.sh` builds it, as before. If
+  `git pull` stops because of your local build, run `git checkout -- bin/sc7-clipboard-bridge`, pull again, then
+  run `./install.sh`.
 - Diagnostics: the render damage trace tool consumes its capture trigger without a race (#7).
 
 Earlier releases: [GitHub releases](https://github.com/SC7Labs/sc7-rack/releases).
