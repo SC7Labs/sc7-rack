@@ -183,7 +183,9 @@ For automation:
   another account counts as `left`. Any other non-zero status means that it stopped early; if
   the line is missing, the rule was not checked.
 - `./install.sh` exits with 3 when Rack is installed, but the rule you asked for was not written
-  or a legacy rule could not be removed.
+  or the removal of a legacy rule failed. Without the option, a rule that could not be read because
+  `sudo` needs a password does **not** change the exit status, and an old rule may still be active:
+  check with `scripts/intel-gpu-sudo.sh status`.
 - `install`, `remove`, `status` and `migrate` never ask for a password without a terminal. Their
   other exit codes are listed at the top of `scripts/intel-gpu-sudo.sh`.
 

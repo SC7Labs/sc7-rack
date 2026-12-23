@@ -187,6 +187,27 @@ restore_program
 printf '#!/bin/sh\nid\n' >"$BIN"
 rejects "a program that differs from its package" "differs from the file in its package"
 restore_program
+for by in "--package other" --local; do
+    # shellcheck disable=SC2086
+    dpkg-divert $by --rename --add "$BIN" >/dev/null
+    printf '#!/bin/sh\nid\n' >"$BIN"; chmod 0755 "$BIN"
+    rejects "a program put in place of a diverted package file ($by)" "is diverted"
+    # shellcheck disable=SC2086
+    rm -f "$BIN"; dpkg-divert $by --rename --remove "$BIN" >/dev/null
+done
+package="$(dpkg-query -S "$BIN")"  # its name differs between releases
+sums="$(dpkg-query --control-path "${package%%:*}" md5sums)"
+mv "$sums" "$WORK/md5sums"
+rejects "a program whose package has no checksums" "has no checksum for /usr/bin/intel_gpu_top"
+mv "$WORK/md5sums" "$sums"
+canonical alice | plant
+chown alice "$BIN"
+expect 14 "an untrusted program under an existing rule" library alice install
+check "it warns that the rule stays active" printed 'stays active although the check above failed'
+check "it does not call the rule correct" eval '! printed "is correct"'
+check "the rule itself is untouched" holds alice
+rm -f "$RULE_FILE"
+restore_program
 install -d -o alice -g alice /home/alice/bin
 printf '#!/bin/sh\necho "mine uid=$(id -u)"\n' >/home/alice/bin/intel_gpu_top
 chown alice:alice /home/alice/bin/intel_gpu_top
@@ -218,6 +239,10 @@ expect 0 "the legacy rule is a real hole: alice's own file" as alice sudo -n /ho
 check "it runs as root" printed '^mine uid=0$'
 expect 0 "install.sh without the option when sudo needs a password" installer alice
 check "it says how to check, and did not remove anything" eval 'printed "intel-gpu-sudo.sh status" && [[ -e $RULE_FILE ]]'
+expect 3 "install.sh with the option when sudo needs a password" installer alice --with-intel-gpu-sudo
+check "it says that the old rule may still be active" eval 'printed "may still be active" && [[ -e $RULE_FILE ]]'
+expect 13 "migrate when sudo needs a password" library alice migrate
+check "it says that nothing was checked or changed" printed 'neither checked nor changed'
 bootstrap_on
 expect 11 "status" library alice status
 check "status says legacy" printed '^legacy$'

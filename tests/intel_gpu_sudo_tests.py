@@ -392,11 +392,14 @@ class Library(UserSide):
         self.plant(legacy)
         done = self.run_library("sc7_igt_install", trusted=False, sudo="password")
         self.assertEqual((done.returncode, self.content()), (14, legacy))
+        self.assertIn("neither checked nor changed", done.stderr)
         self.assertIn("may still be active", done.stderr)
         for text in (canonical() + "\n", canonical("otheruser") + "\n"):
             self.plant(text)
-            self.assertEqual(self.run_library("sc7_igt_install", trusted=False).returncode, 14)
-            self.assertEqual(self.content(), text)
+            done = self.run_library("sc7_igt_install", trusted=False)
+            self.assertEqual((done.returncode, self.content()), (14, text))
+            self.assertEqual("stays active although" in done.stderr, text == canonical() + "\n")
+            self.assertNotIn("is correct", done.stdout + done.stderr)
 
     def test_install_reports_each_outcome(self):
         self.plant(canonical() + "\n")
@@ -413,6 +416,22 @@ class Library(UserSide):
         self.assertEqual(done.returncode, 25)
         self.assertNotIn("Sudo rule installed", done.stdout)
         self.assertFalse(self.marker.exists())
+
+    def test_a_failed_install_mentions_a_rule_that_may_still_be_active(self):
+        for look, noted in ((None, False), ("hidden", True)):
+            done = self.run_library("sc7_igt_install", sudo="password", look=look)
+            self.assertEqual((done.returncode, "may still be active" in done.stderr), (13, noted), done.stderr)
+        self.plant("legacy")
+        for code, kw in ((13, {"sudo": "password"}), (25, {"program": self.program(visudo="/bin/false")})):
+            done = self.run_library("sc7_igt_install", **kw)
+            self.assertEqual((done.returncode, self.content()), (code, "legacy"))
+            self.assertIn("may still be active", done.stderr)
+
+    def test_migrate_says_when_sudo_could_not_be_used(self):
+        self.plant("legacy")
+        done = self.run_library("sc7_igt_migrate ask", sudo="password")
+        self.assertEqual((done.returncode, done.stdout, self.content()), (13, "", "legacy"))
+        self.assertIn("neither checked nor changed", done.stderr)
 
     def test_without_a_terminal_nothing_prompts(self):
         self.plant("legacy")
@@ -545,7 +564,8 @@ class TrustChain(unittest.TestCase):
         (self.fs / "etc/alternatives/visudo").symlink_to("../../usr/lib/sudo/visudo")
         self.program = self.fs / "usr/bin/intel_gpu_top"
 
-    def validate(self, *, dpkg=True, owned="intel-gpu-tools: /usr/bin/intel_gpu_top", verify="", verify_rc=0, extra=""):
+    def validate(self, *, dpkg=True, owned="intel-gpu-tools: /usr/bin/intel_gpu_top", verify="", verify_rc=0,
+                 sums="0123456789abcdef0123456789abcdef  usr/bin/intel_gpu_top", extra=""):
         script = f"""
 source "{LIB}"
 FS={self.fs}
@@ -560,9 +580,10 @@ sc7_igt_is_link() {{ [[ -L "$FS$1" ]]; }}
 sc7_igt_exists() {{ [[ -e "$FS$1" || -L "$FS$1" ]]; }}
 sc7_igt_has_dpkg() {{ {'true' if dpkg else 'false'}; }}
 sc7_igt_dpkg() {{
-    case "$1" in
-        /usr/bin/dpkg-query) [[ -n {shlex.quote(owned)} ]] && echo {shlex.quote(owned)} ;;
-        /usr/bin/dpkg) printf '%s' {shlex.quote(verify)}; return {verify_rc} ;;
+    case "$1 $2" in
+        "/usr/bin/dpkg-query --control-show") echo {shlex.quote(sums)} ;;
+        "/usr/bin/dpkg-query -S") [[ -n {shlex.quote(owned)} ]] && echo {shlex.quote(owned)} ;;
+        "/usr/bin/dpkg --verify") printf '%s' {shlex.quote(verify)}; return {verify_rc} ;;
     esac
 }}
 sc7_igt_sudo() {{ echo SUDO-CALLED; }}
@@ -655,10 +676,13 @@ sc7_igt_stat() { if [[ "$1" == %u ]]; then if [[ "$2" == */intel_gpu_top ]]; the
 
     def test_package_checks(self):
         self.refuses("does not belong to any installed package", owned="")
-        self.refuses("does not belong to any installed package", owned="diversion by x from: /usr/bin/intel_gpu_top")
+        for diversion in ("diversion by x from", "local diversion from"):
+            self.refuses("is diverted", owned=f"{diversion}: /usr/bin/intel_gpu_top\nintel-gpu-tools: /usr/bin/intel_gpu_top")
         self.refuses("differs from the file in its package (igt-gpu-tools)", owned="igt-gpu-tools: /usr/bin/intel_gpu_top",
                      verify="??5??????   /usr/bin/intel_gpu_top\n")
         self.refuses("could not be verified", verify_rc=2)
+        for sums in ("", "0123456789abcdef0123456789abcdef  usr/bin/intel_gpu_top.old"):
+            self.refuses("has no checksum for /usr/bin/intel_gpu_top", sums=sums)
         self.accepts(verify="missing     /usr/share/man/man1/intel_gpu_top.1.gz\n")
         self.assertIn("does not use dpkg", self.accepts(dpkg=False, owned=""))
 

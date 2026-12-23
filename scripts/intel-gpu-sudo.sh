@@ -267,16 +267,20 @@ sc7_igt_trusted() {
 
 # On a dpkg system, the file belongs to a package and still has the package's content.
 sc7_igt_packaged() {
-    local file="$1" line owners report package="" rc=0
+    local file="$1" line owners sums report package="" rc=0
     sc7_igt_has_dpkg || { echo "This system does not use dpkg: the package check of $file is skipped."; return 0; }
     owners="$(sc7_igt_dpkg /usr/bin/dpkg-query -S "$file" 2>/dev/null)" || owners=""
     while IFS= read -r line; do
-        [[ "$line" != "diversion by "* && "$line" == *": $file" ]] || continue
+        [[ "$line" != *"diversion "*": $file" ]] || { echo "$file is diverted (dpkg-divert), so its package cannot vouch for it." >&2; return 1; }
+        [[ "$line" == *": $file" ]] || continue
         package="${line%": $file"}"
         package="${package%%,*}"
         break
     done <<<"$owners"
     [[ -n "$package" ]] || { echo "$file does not belong to any installed package." >&2; return 1; }
+    # Without a recorded checksum dpkg --verify has nothing to compare and reports no difference.
+    sums="$(sc7_igt_dpkg /usr/bin/dpkg-query --control-show "$package" md5sums 2>/dev/null)" || sums=""
+    [[ $'\n'"$sums"$'\n' == *"  ${file#/}"$'\n'* ]] || { echo "The package $package has no checksum for $file, so it could not be verified." >&2; return 1; }
     report="$(sc7_igt_dpkg /usr/bin/dpkg --verify "$package" 2>/dev/null)" || rc=$?
     while IFS= read -r line; do
         [[ "$line" != *" $file" ]] || { echo "$file differs from the file in its package ($package)." >&2; return 1; }
@@ -343,13 +347,20 @@ sc7_igt_marker_write() {
 }
 sc7_igt_marker_clear() { /usr/bin/rm -f -- "$(sc7_igt_marker)" 2>/dev/null || true; }
 
+# After a failure: a rule that was there before may still be. Silent when there visibly is none.
+sc7_igt_note_old_rule() {
+    [[ "$(sc7_igt_look)" == absent ]] \
+        || echo "NOTE: an old intel_gpu_top sudo rule may still be active; check it with: scripts/intel-gpu-sudo.sh status" >&2
+}
+
 sc7_igt_install() {
     local rule rc=0
     { sc7_igt_validate && rule="$(sc7_igt_rule)"; } || {
         # No new rule, but an old, unsafe one must not stay active because of this refusal.
         if sc7_igt_plausible; then
-            sc7_igt_migrate ask \
-                || echo "NOTE: an old intel_gpu_top sudo rule may still be active; check it with: scripts/intel-gpu-sudo.sh status" >&2
+            sc7_igt_migrate ask || sc7_igt_note_old_rule
+            [[ "$SC7_IGT_RESULT" != canonical ]] \
+                || echo "WARNING: that rule stays active although the check above failed. Unless you trust $SC7_IGT_BIN, remove it with: scripts/intel-gpu-sudo.sh remove" >&2
         fi
         return 14
     }
@@ -366,6 +377,7 @@ sc7_igt_install() {
         *)
             [[ "$rc" != 13 ]] || echo "sudo could not be used (it needs your password on a terminal, or it refused)." >&2
             echo "The sudo rule was NOT installed (code $rc)." >&2
+            sc7_igt_note_old_rule
             return "$rc" ;;
     esac
     sc7_igt_marker_write "$rule"
@@ -403,13 +415,18 @@ sc7_igt_migrate() {
     sc7_igt_run migrate "$1" || rc=$?
     case "$SC7_IGT_RESULT" in
         absent)    sc7_igt_marker_clear ;;
-        canonical) echo "The intel_gpu_top sudo rule is correct and stays in place: $SC7_IGT_SUDOERS" ;;
+        canonical) echo "The intel_gpu_top sudo rule has the expected text and stays in place: $SC7_IGT_SUDOERS" ;;
         foreign)   echo "The intel_gpu_top sudo rule of another account was not touched: $SC7_IGT_SUDOERS" ;;
         removed)
             sc7_igt_marker_clear
             echo "An old, unsafe intel_gpu_top sudo rule was removed: $SC7_IGT_SUDOERS"
             echo "  To add the safe rule for the Intel GPU pane, run: ./install.sh --with-intel-gpu-sudo" ;;
-        *) (( rc < 20 )) || echo "WARNING: the intel_gpu_top sudo rule could not be checked or removed (code $rc): $SC7_IGT_SUDOERS" >&2 ;;
+        *)
+            if (( rc >= 20 )); then
+                echo "WARNING: the intel_gpu_top sudo rule could not be checked or removed (code $rc): $SC7_IGT_SUDOERS" >&2
+            elif [[ "$1" == ask ]]; then
+                echo "sudo could not be used, so the intel_gpu_top sudo rule was neither checked nor changed: $SC7_IGT_SUDOERS" >&2
+            fi ;;
     esac
     return "$rc"
 }
