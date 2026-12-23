@@ -7,7 +7,7 @@ SC7Labs Rack presents **one outer COSMIC window** containing a native, nested Wa
 ```
 +-----------------------------------+-----------------------------------+
 | Top-Left: GPU Diagnostics         | Top-Right: Workspace Files        |
-| intel_gpu_top (or custom provider)| COSMIC Files ($HOME)              |
+| GPU monitor (by provider setting) | COSMIC Files ($HOME)              |
 +-----------------------------------+-----------------------------------+
 | Bottom-Left: System Monitor       | Bottom-Right: Process Monitor     |
 | COSMIC Monitor                    | htop                              |
@@ -87,10 +87,22 @@ A deep technical audit was conducted regarding cross-compositor Drag-and-Drop be
 
 ---
 
+## Platforms
+
+The target is the **COSMIC desktop on Wayland**. Status as of 22 December 2026:
+
+| System | What is known |
+|---|---|
+| Pop!_OS 26.04 with COSMIC | Rack runs today on an AMD Radeon integrated GPU. That installation was carried over from 24.04: wlroots and Sway were built on 24.04, only the clipboard bridge has been rebuilt on 26.04. A from-scratch install on 26.04 and the acceptance suite there are not recorded. |
+| Pop!_OS 24.04 with COSMIC | Clean build and fresh-user installer checks on 1 October 2026 ([record](docs/FRESH_INSTALL_VALIDATION.md)), and earlier use on real hardware. Not re-run on a 24.04 desktop with the installer changes of 22 December. |
+| Other distributions | Not tested. |
+
+CI runs offline tests on Ubuntu 24.04, and the sudo rule tests in Ubuntu 24.04 and 26.04 containers. CI has no desktop session and does not build the compositor.
+
 ## Installation & Quickstart
 
 ### Installation
-Use a normal user terminal on **Pop!_OS 24.04 with the COSMIC Wayland desktop**.
+Use a normal user terminal on **Pop!_OS with the COSMIC Wayland desktop** (see [Platforms](#platforms)).
 You need internet access and permission to install packages with `sudo`.
 On a fresh system, install Git, clone the repository, then run Rack's installer:
 
@@ -111,7 +123,7 @@ This will:
 1. Install missing runtime tools, COSMIC application packages when the desktop is present, and the Python Tkinter dependency for graphical Settings. If COSMIC System Monitor is older than 1.9.0, upgrade it from the configured Pop!_OS packages so the Dashboard shows its CPU, Memory, and Disk cards first.
 2. Install missing build requirements, including C headers and EGL/GLES2/GBM development packages, and verify them before compiling. Build patched wlroots locally for SC7Labs DnD and compositor lifecycle, then build a pinned local Sway with the popup lifecycle fix. System wlroots and `/usr/bin/sway` are **never replaced**. Rerunning `./install.sh` resumes verified partial builds.
 3. Rebuild `sc7-clipboard-bridge` from source for the current machine.
-4. Link binaries to `~/.local/bin` and `~/bin` (`sc7-rack`, `sc7-rack-settings`, `sc7-clipboard-bridge`).
+4. Link binaries into `~/.local/bin` and `~/bin`: `sc7-rack`, `rack`, `sc7-rack-settings`, `sc7-clipboard-bridge`, `sc7-rack-open-host` and `sc7-rack-files`. An existing file with one of these names in those two directories is replaced.
 5. Setup Sway configuration in `~/.config/sc7-rack/`.
 6. Install FreeDesktop hicolor application icons and `.desktop` launchers for COSMIC App Library.
 7. Configure the `rack` shell alias in existing Bash/Zsh settings, preserving a user-defined alias.
@@ -194,8 +206,8 @@ scripts never call `sudo` for it.
 
 The installer checks the actual `cosmic-monitor` executable after the package
 step and stops with an explanation if version 1.9.0 or newer is unavailable.
-See [Monitor version parity](docs/MONITOR_VERSION_PARITY.md) for the laptop2
-retest.
+See [Monitor version parity](docs/MONITOR_VERSION_PARITY.md) for the version
+difference and its retest.
 
 > **Note:** SC7Labs Rack targets the **COSMIC Desktop Environment on Wayland** (System76 COSMIC).
 > Generic Ubuntu/Wayland support is not guaranteed.
@@ -214,15 +226,15 @@ rack
 
 Rack’s private compositor advertises SHM client buffers by default while
 keeping accelerated GLES2 rendering and output allocation on GPU systems.
-Plain `rack` uses this policy; no diagnostic flag is needed. Physical laptop2
-A/B testing found GLES2 + DMA-BUF inputs corrupt and GLES2 + SHM inputs clean
+Plain `rack` uses this policy; no diagnostic flag is needed. Physical A/B
+testing on a second test laptop found GLES2 + DMA-BUF inputs corrupt and GLES2 + SHM inputs clean
 on the same installation. The SHM-input production policy subsequently passed
-repeated dry reinstall testing on laptop2 with plain `rack`, including
+repeated dry reinstall testing on that laptop with plain `rack`, including
 Dashboard/CPU switching and repeated resizing.
 
 The exact DMA-BUF producer/import/driver defect remains unproven; see the
 [source and upstream audit](docs/DMABUF_INPUT_AUDIT.md). Long-session COSMIC
-Files validation on the main rig also remained healthy for New Folder,
+Files validation on the development machine also remained healthy for New Folder,
 Copy/Paste, Move To, and Extract operations. The physical A/B evidence and
 resize testing are recorded in
 [`docs/RENDERER_COMPATIBILITY.md`](docs/RENDERER_COMPATIBILITY.md).
@@ -240,22 +252,25 @@ SC7Labs Rack includes a dedicated settings utility `sc7-rack-settings`:
 ```bash
 sc7-rack-settings --status
 ```
-Example Output:
+Example output:
 ```
 ========================================
         SC7Labs Rack Settings
 ========================================
-Status:             Running (PID 2133265)
-[ ] Start at login:     Disabled
-[x] Share clipboard:    Enabled
-Files path:         /home/user
-GPU Provider:       auto
+Status:                      Running (PID 2133265)
+[ ] Start SC7Labs Rack at login: Disabled
+[x] Share clipboard with desktop: Enabled
+Files path:                  /home/user
+GPU Provider:                auto
 ----------------------------------------
-Clipboard Bridge:   Connected (PID 2133295)
-Host Wayland:       $HOST_DISPLAY (host socket)
-Rack Wayland:       $RACK_DISPLAY (nested socket)
+Clipboard bridge:            Connected (PID 2133295)
+Host Wayland:                wayland-1
+Rack Wayland:                wayland-2
 ========================================
 ```
+
+Settings are stored in `~/.config/sc7-rack/settings.json`, which reinstalling keeps. A GPU provider or
+command change applies the next time Rack starts.
 
 ### CLI Configuration
 ```bash
@@ -288,33 +303,40 @@ sc7-rack-settings --gui
 
 The top-left quadrant hosts hardware GPU diagnostics. SC7 Rack supports configurable GPU providers:
 
-| Provider | Command / Tool | Status |
+| Provider | Command / Tool | What is tested |
 |---|---|---|
-| `auto` | Auto-detects Intel / NVIDIA / AMD | Default (recommended) |
-| `intel` | `sudo -n intel_gpu_top` | **Hardware tested & validated** (Intel Arc) |
-| `nvidia` | `nvidia-smi -l 1` or `nvtop` | Provider abstraction ready (future validation required) |
-| `amd` | `radeontop -c` | Hardware tested on AMD Radeon integrated graphics (Ryzen 9 9950X3D): load, memory and clocks, colour output |
-| `custom` | Configurable via `--gpu-command` | Supported |
+| `auto` (default) | The first **installed** tool of: `intel_gpu_top`, `nvidia-smi`, `nvtop`, `radeontop` | Order among `nvidia-smi`, `nvtop` and `radeontop` covered by an offline test |
+| `intel` | `sudo -n intel_gpu_top` | Used on Intel Arc hardware. The current sudo rule (22 December 2026) is tested in containers, not re-run on Intel hardware |
+| `nvidia` | `nvidia-smi -l 1`, else `nvtop` | Not tested on NVIDIA hardware |
+| `amd` | `radeontop -c` | Run on AMD Radeon integrated graphics (Ryzen 9 9950X3D): load, memory and clocks, colour output |
+| `custom` | The command set with `--gpu-command` | Not tested with any particular command |
+
+`auto` does not detect the GPU: on an AMD or NVIDIA machine that also has `intel_gpu_top` installed it picks
+the Intel pane. Choose the provider explicitly there.
 
 ---
 
-## Acceptance Verification Suite
+## Acceptance Checks
 
-Run the automated test suite covering all 41 acceptance gates:
+`tests/acceptance_tests.sh` has 41 numbered gates. It is not run in CI: it needs an installed Rack with its
+local builds, a COSMIC session with Rack running, and `wl-copy`/`wl-paste`.
+
 ```bash
-cd sc7-rack
 ./tests/acceptance_tests.sh
 ```
-All 41 gates are verified automated live:
-- Gates 1–20: Base architecture, layout, binaries, narrow sudo rule, no cheat tools.
-- Gates 21–22: Bidirectional text copy/paste.
-- Gates 23–24: Bidirectional file copy/paste (`text/uri-list`).
-- Gate 25: Rich MIME preservation.
-- Gate 26: Zero clipboard payload logging.
-- Gate 27: Feedback loop suppression under rapid copying.
-- Gate 28: Large payload streaming (5MB+) without hanging.
-- Gates 29–30: Clean lifecycle termination and automatic re-establishment.
-- Gates 31–33: Drag-and-drop investigation, blocker documentation, and architecture report.
-- Gate 34: Complete COSMIC Files feature parity verification (see [`docs/COSMIC_FILES_PARITY.md`](docs/COSMIC_FILES_PARITY.md)).
-- Gates 35–40: **Source reproducibility** — pinned wlroots base SHA, tracked patch, bootstrap script, DnD markers, launcher LD_LIBRARY_PATH, built library present.
-- Gate 41: Host opening bridge regression tests, including direct MIME launches from COSMIC Files.
+
+It acts on your live session: it uses the clipboard, restarts Rack's clipboard bridge, and changes settings.
+Afterwards check `sc7-rack-settings --status`: start at login is left **off** and clipboard sharing **on**.
+
+A passing count does not mean 41 behaviours were verified:
+
+| Gates | What they really check |
+|---|---|
+| 5, 27, 32 | Always pass |
+| 7-10, 18-20, 26, 31, 33, 35-39 | Only that repository files exist or contain certain text |
+| 1-3, 6, 16, 17, 40 | That files, commands, links, the shell alias and the built library are present |
+| 4 | The Sway configuration parses, if Rack's Sway is built; otherwise only that the files exist |
+| 11-15 | `sc7-rack-settings` commands |
+| 21-25, 28-30 | The clipboard bridge between the host and Rack displays, driven by `wl-copy`/`wl-paste` (gate 28 uses 2 MB), not by clicking in COSMIC Files |
+| 34 | `tests/cosmic_files_parity_tests.sh`, see [COSMIC Files parity](docs/COSMIC_FILES_PARITY.md) |
+| 41 | The host-open tests, with fake host applications |

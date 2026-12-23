@@ -1,5 +1,9 @@
 # Fresh installation validation
 
+This is a dated record. It has not been repeated on Pop!_OS 26.04, and the installer changed after it (the
+sudo rule became opt-in; a changed Sway `config` is backed up and replaced). Current status:
+[README, Platforms](../README.md#platforms).
+
 Validated on 2026-10-01. The installation target is Pop!_OS 24.04 with the COSMIC
 Wayland desktop, a normal user with sudo access, and an internet connection.
 See [the installation commands](../README.md#installation).
