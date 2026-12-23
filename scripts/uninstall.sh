@@ -61,12 +61,11 @@ done
 # Remove only the shell alias block installed by Rack.
 python3 "$SCRIPT_DIR/scripts/install_launchers.py" --remove-aliases
 
-# 5. Remove sudoers rule if present
-SUDOERS="/etc/sudoers.d/sc7-intel-gpu-top"
-if [[ -f "$SUDOERS" ]] && sudo -n true 2>/dev/null; then
-    echo "Removing sudoers rule $SUDOERS..."
-    sudo rm -f "$SUDOERS" 2>/dev/null || true
-fi
+# 5. Remove the intel_gpu_top sudo rule, or say exactly what is left
+# shellcheck source=scripts/intel-gpu-sudo.sh
+source "$SCRIPT_DIR/scripts/intel-gpu-sudo.sh"
+SUDO_RULE_LEFT=false
+sc7_igt_remove || SUDO_RULE_LEFT=true
 
 # 6. Clean runtime directory
 rm -rf "$RUNTIME_DIR/sc7-rack" 2>/dev/null || true
@@ -82,4 +81,7 @@ else
         echo "Preserved configuration at $CONFIG_DIR (use --purge to remove)."
     fi
     echo "✓ SC7 Rack uninstalled successfully."
+fi
+if [[ "$SUDO_RULE_LEFT" == true ]]; then
+    echo "  One system file may remain: the intel_gpu_top sudo rule (see the note above)."
 fi

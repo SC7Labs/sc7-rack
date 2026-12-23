@@ -128,7 +128,25 @@ After installation, verify the local compositor with:
 ```
 
 To update or retry an interrupted installation, run `./install.sh` again.
-Existing user settings are preserved.
+Your `settings.json` is preserved. The Rack's Sway `config` and `inner.sh` are replaced by the
+installed version; if you had changed `config`, the installer first saves your copy beside it
+as `config.bak-<date>`.
+
+#### Intel GPU pane and sudo
+
+`intel_gpu_top` needs root. The Intel GPU pane therefore runs `sudo -n intel_gpu_top`, which
+works only with a sudo rule. The installer does **not** add that rule unless you ask for it:
+
+```bash
+./install.sh --with-intel-gpu-sudo
+```
+
+The rule lets your account run exactly `/usr/bin/intel_gpu_top`, with no arguments, without a
+password, and nothing else. It is written to `/etc/sudoers.d/sc7-intel-gpu-top` only if that
+program is the system's own file (owned by root, not writable by anyone else), and only after
+`visudo` has accepted it. `./uninstall.sh` removes the rule; if it cannot, it prints the command
+to do so. To remove it by hand: `sudo rm -f /etc/sudoers.d/sc7-intel-gpu-top`.
+AMD and NVIDIA panes need no sudo rule.
 The installer checks the actual `cosmic-monitor` executable after the package
 step and stops with an explanation if version 1.9.0 or newer is unavailable.
 See [Monitor version parity](docs/MONITOR_VERSION_PARITY.md) for the laptop2

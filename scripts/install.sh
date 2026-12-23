@@ -2,6 +2,21 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+WITH_INTEL_GPU_SUDO=false
+for arg in "$@"; do
+    case "$arg" in
+        --with-intel-gpu-sudo) WITH_INTEL_GPU_SUDO=true ;;
+        -h|--help)
+            echo "Usage: ./install.sh [--with-intel-gpu-sudo]"
+            echo "  --with-intel-gpu-sudo  Also install a sudo rule that lets your account run"
+            echo "                         /usr/bin/intel_gpu_top (no arguments) without a password."
+            echo "                         Needed only for the Intel GPU pane. See README, 'Intel GPU pane and sudo'."
+            exit 0 ;;
+        *) echo "Unknown option: $arg (try --help)" >&2; exit 2 ;;
+    esac
+done
+
 echo "== Installing SC7 Rack from '$SCRIPT_DIR' =="
 
 XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
@@ -215,25 +230,29 @@ if [[ ! -x "$SCRIPT_DIR/bin/sc7-clipboard-bridge" ]]; then
     exit 1
 fi
 
-# ─── Phase 4: Setup sudo rule for intel_gpu_top (optional) ──────────────────
+# ─── Phase 4: sudo rule for intel_gpu_top (only on request) ─────────────────
 
-IGT="$(command -v intel_gpu_top || true)"
-if [[ -n "$IGT" ]] && sudo -n true 2>/dev/null; then
-    SUDOERS="/etc/sudoers.d/sc7-intel-gpu-top"
-    RULE="$USER ALL=(root) NOPASSWD: $IGT \"\""
-    if ! sudo test -f "$SUDOERS" 2>/dev/null; then
-        echo "Configuring sudo rule for intel_gpu_top..."
-        printf '%s\n' "$RULE" | sudo tee "$SUDOERS" >/dev/null
-        sudo chmod 440 "$SUDOERS"
-        sudo visudo -cf "$SUDOERS" >/dev/null
-    fi
+# shellcheck source=scripts/intel-gpu-sudo.sh
+source "$SCRIPT_DIR/scripts/intel-gpu-sudo.sh"
+if [[ "$WITH_INTEL_GPU_SUDO" == true ]]; then
+    sc7_igt_install || echo "WARNING: continuing without the intel_gpu_top sudo rule; the Intel GPU pane will ask for a password." >&2
+elif [[ -e "$SC7_IGT_BIN" ]]; then
+    echo "intel_gpu_top is installed. The Intel GPU pane needs a sudo rule for it;"
+    echo "  to add it, run: ./install.sh --with-intel-gpu-sudo   (see README, 'Intel GPU pane and sudo')"
 fi
 
 # ─── Phase 5: Copy config files (preserve existing settings) ─────────────────
 
 mkdir -p "$HOME/bin" "$XDG_BIN_HOME" "$XDG_CONFIG_HOME/sc7-rack" "$XDG_DATA_HOME/applications"
 
-cp "$SCRIPT_DIR/config/config" "$XDG_CONFIG_HOME/sc7-rack/config"
+CONFIG_DEST="$XDG_CONFIG_HOME/sc7-rack/config"
+# Shell built-ins only: the installer must not need tools a fresh system may lack.
+if [[ -f "$CONFIG_DEST" && "$(<"$SCRIPT_DIR/config/config")" != "$(<"$CONFIG_DEST")" ]]; then
+    printf -v CONFIG_BACKUP '%s.bak-%(%Y%m%d-%H%M%S)T' "$CONFIG_DEST" -1
+    cp -p "$CONFIG_DEST" "$CONFIG_BACKUP"
+    echo "Your changed Rack config was saved as $CONFIG_BACKUP before the new one was installed."
+fi
+cp "$SCRIPT_DIR/config/config" "$CONFIG_DEST"
 cp "$SCRIPT_DIR/config/inner.sh" "$XDG_CONFIG_HOME/sc7-rack/inner.sh"
 chmod +x "$XDG_CONFIG_HOME/sc7-rack/inner.sh"
 
