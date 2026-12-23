@@ -1,0 +1,7 @@
+# GitHub Actions only. The pinned wlroots and Sway sources are not covered by Dependabot.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

@@ -9,13 +9,21 @@ on:
 permissions:
   contents: read
 
+# A newer push to a pull request cancels its older run. Runs on main get their own group and all finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   offline-checks:
     name: Bash, Python and isolated installer regressions
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - name: Checkout exact source
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Validate shell syntax without installing anything
         shell: bash
@@ -52,6 +60,16 @@ jobs:
 
       - name: Run intel_gpu_top sudo rule regressions
         run: python3 tests/intel_gpu_sudo_tests.py
+
+      - name: Run dependency, fresh-install, settings, layout lifecycle and diagnostic regressions
+        run: |
+          python3 tests/build_dependency_tests.py
+          python3 tests/fresh_install_tests.py
+          python3 tests/settings_runtime_tests.py
+          python3 tests/lifecycle_tests.py
+          python3 tests/files_session_diagnostic_tests.py
+          python3 tests/render_diagnostic_workflow_tests.py
+          python3 tests/render_shm_verification_tests.py
 
   sudo-rule-container:
     name: Sudo rule with real sudo and visudo (${{ matrix.image }}, ${{ matrix.sudo }})
