@@ -1,0 +1,4 @@
+contact_links:
+  - name: Report a security vulnerability privately
+    url: https://github.com/SC7Labs/sc7-rack/security/advisories/new
+    about: Please do not open a public issue for security problems.
