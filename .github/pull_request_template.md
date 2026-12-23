@@ -7,5 +7,4 @@
 
 ## Not tested
 
-- [ ] `bin/sc7-clipboard-bridge` is not part of this change by accident
 - [ ] README and docs claim only what was tested

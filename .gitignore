@@ -9,6 +9,7 @@ vendor/sway-1.9/
 vendor/wlroots/build/
 SC7Labs-Rack-*.tar.gz
 *.tar.gz
+/bin/sc7-clipboard-bridge
 
 # Python bytecode
 __pycache__/

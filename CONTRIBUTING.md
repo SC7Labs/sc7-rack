@@ -10,8 +10,7 @@ not issues or pull requests. See [SECURITY.md](SECURITY.md).
 - `main` is the only long-lived branch. Each change is a short-lived branch and one pull request, which is
   squash-merged; the branch is then deleted.
 - Keep the README and docs to what has been tested. Say which OS, desktop and GPU you used.
-- `./install.sh` rebuilds `bin/sc7-clipboard-bridge`, which is tracked. Do not commit your local build:
-  `git checkout -- bin/sc7-clipboard-bridge`.
+- `./install.sh` builds `bin/sc7-clipboard-bridge` from `bridge/`. The binary is ignored by Git; do not commit it.
 
 ## Tests
 

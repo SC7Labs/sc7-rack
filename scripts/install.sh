@@ -223,8 +223,8 @@ echo "── Building clipboard bridge ──"
     echo "  ERROR: Clipboard bridge build dependencies are unavailable." >&2
     exit 1
 }
-# The repository can contain a prebuilt bridge with checkout timestamps newer
-# than its source. Always build for this machine and its installed Wayland ABI.
+# Always build, also over an earlier local build: the binary must match this
+# machine and its installed Wayland ABI.
 make -B -C "$SCRIPT_DIR/bridge"
 if [[ ! -x "$SCRIPT_DIR/bin/sc7-clipboard-bridge" ]]; then
     echo "ERROR: Clipboard bridge build did not produce an executable." >&2
