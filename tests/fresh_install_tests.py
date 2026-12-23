@@ -144,6 +144,7 @@ class FreshInstallTests(unittest.TestCase):
             shutil.copytree(ROOT / directory, self.root / directory)
         for name in (
             "install.sh", "scripts/install.sh", "scripts/install-packages.sh",
+            "scripts/intel-gpu-sudo.sh",
             "scripts/install_launchers.py", "scripts/wlroots_build_deps.py",
         ):
             destination = self.root / name
