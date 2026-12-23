@@ -52,3 +52,28 @@ jobs:
 
       - name: Run intel_gpu_top sudo rule regressions
         run: python3 tests/intel_gpu_sudo_tests.py
+
+  sudo-rule-container:
+    name: Sudo rule with real sudo and visudo (${{ matrix.image }}, ${{ matrix.sudo }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: ubuntu:24.04
+            sudo: sudo
+          - image: ubuntu:26.04
+            sudo: sudo-rs
+    steps:
+      - name: Checkout exact source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Run the sudo rule lifecycle in a disposable container
+        env:
+          CONTAINER_ENGINE: docker
+          IMAGE: ${{ matrix.image }}
+          SUDO_PACKAGE: ${{ matrix.sudo }}
+        run: tests/integration/run-container.sh "$IMAGE" "$SUDO_PACKAGE"

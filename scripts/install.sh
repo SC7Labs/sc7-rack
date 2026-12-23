@@ -12,6 +12,7 @@ for arg in "$@"; do
             echo "  --with-intel-gpu-sudo  Also install a sudo rule that lets your account run"
             echo "                         /usr/bin/intel_gpu_top (no arguments) without a password."
             echo "                         Needed only for the Intel GPU pane. See README, 'Intel GPU pane and sudo'."
+            echo "Exit codes: 0 installed; 1 failed; 2 unknown option; 3 installed, but the sudo rule needs attention."
             exit 0 ;;
         *) echo "Unknown option: $arg (try --help)" >&2; exit 2 ;;
     esac
@@ -232,13 +233,18 @@ fi
 
 # ─── Phase 4: sudo rule for intel_gpu_top (only on request) ─────────────────
 
+# Without the option no rule is written: a legacy rule is removed if sudo needs no password.
+SUDO_RULE_ATTENTION=false
+
 # shellcheck source=scripts/intel-gpu-sudo.sh
 source "$SCRIPT_DIR/scripts/intel-gpu-sudo.sh"
 if [[ "$WITH_INTEL_GPU_SUDO" == true ]]; then
-    sc7_igt_install || echo "WARNING: continuing without the intel_gpu_top sudo rule; the Intel GPU pane will not work until it is added." >&2
-elif [[ -e "$SC7_IGT_BIN" ]]; then
-    echo "intel_gpu_top is installed. The Intel GPU pane needs a sudo rule for it;"
-    echo "  to add it, run: ./install.sh --with-intel-gpu-sudo   (see README, 'Intel GPU pane and sudo')"
+    sc7_igt_install || {
+        SUDO_RULE_ATTENTION=true
+        echo "WARNING: continuing without the intel_gpu_top sudo rule; the Intel GPU pane will not work until it is added." >&2
+    }
+else
+    sc7_igt_without_opt_in || SUDO_RULE_ATTENTION=true
 fi
 
 # ─── Phase 5: Copy config files (preserve existing settings) ─────────────────
@@ -374,3 +380,7 @@ echo "CLI Commands:"
 echo "  sc7-rack             - Launch SC7Labs Rack"
 echo "  sc7-rack-settings    - Manage settings (GUI / CLI)"
 echo "  rack                 - Shell shortcut (symlink + alias)"
+if [[ "$SUDO_RULE_ATTENTION" == true ]]; then
+    echo "The intel_gpu_top sudo rule needs attention (see the warning above): exit status 3." >&2
+    exit 3
+fi

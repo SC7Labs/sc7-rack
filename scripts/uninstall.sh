@@ -9,6 +9,8 @@ for arg in "$@"; do
         echo "Usage: $0 [--purge]"
         echo "  Uninstalls SC7 Rack application, desktop launchers, and binaries."
         echo "  --purge  Also remove user configuration and settings ($HOME/.config/sc7-rack)"
+        echo "Prints SC7_RACK_SUDO_RULE=<absent|removed|left|unverified|not-applicable>."
+        echo "Exit codes: 0 uninstalled; 3 uninstalled, but the intel_gpu_top sudo rule remains or may remain."
         exit 0
     fi
 done
@@ -61,11 +63,11 @@ done
 # Remove only the shell alias block installed by Rack.
 python3 "$SCRIPT_DIR/scripts/install_launchers.py" --remove-aliases
 
-# 5. Remove the intel_gpu_top sudo rule, or say exactly what is left
+# 5. Remove the intel_gpu_top sudo rule and verify it, or say exactly what is left
 # shellcheck source=scripts/intel-gpu-sudo.sh
 source "$SCRIPT_DIR/scripts/intel-gpu-sudo.sh"
 SUDO_RULE_LEFT=false
-sc7_igt_remove || SUDO_RULE_LEFT=true
+sc7_igt_uninstall || SUDO_RULE_LEFT=true
 
 # 6. Clean runtime directory
 rm -rf "$RUNTIME_DIR/sc7-rack" 2>/dev/null || true
@@ -74,7 +76,13 @@ rm -rf "$RUNTIME_DIR/sc7-rack" 2>/dev/null || true
 CONFIG_DIR="$XDG_CONFIG_HOME/sc7-rack"
 if [[ "$PURGE" == "true" ]]; then
     echo "Purging configuration directory $CONFIG_DIR..."
-    rm -rf "$CONFIG_DIR"
+    MARKER="$(sc7_igt_marker)"
+    if [[ "$SUDO_RULE_LEFT" == true && -f "$MARKER" ]]; then
+        # Keep the record of the rule, so that a later run still knows there is one to remove.
+        find "$CONFIG_DIR" -mindepth 1 -maxdepth 1 ! -name "${MARKER##*/}" -exec rm -rf -- {} +
+    else
+        rm -rf "$CONFIG_DIR"
+    fi
     if [[ "$SUDO_RULE_LEFT" == true ]]; then
         echo "SC7 Rack uninstalled and purged, except one system file that may remain: the intel_gpu_top sudo rule (see the note above)."
     else
@@ -90,3 +98,6 @@ else
         echo "✓ SC7 Rack uninstalled successfully."
     fi
 fi
+
+# The application is gone in every case; automation can tell that a system file is not.
+[[ "$SUDO_RULE_LEFT" == false ]] || exit 3

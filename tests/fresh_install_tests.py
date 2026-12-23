@@ -150,6 +150,10 @@ class FreshInstallTests(unittest.TestCase):
             destination = self.root / name
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(ROOT / name, destination)
+        # This machine's own Intel tooling, sudo rule and sudo are not part of the fixture: a computer
+        # without Intel graphics is modelled, and any sudo call would be logged by the stand-in below.
+        with (self.root / "scripts/intel-gpu-sudo.sh").open("a") as library:
+            library.write('sc7_igt_exists() { false; }\nsc7_igt_look() { echo absent; }\nsc7_igt_sudo() { sudo "$@"; }\n')
         (self.root / "bridge").mkdir()
         for name in ("bootstrap-wlroots.sh", "bootstrap-sway.sh"):
             executable(self.root / "scripts" / name, FAKE_COMMAND)

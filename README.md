@@ -142,17 +142,56 @@ works only with a sudo rule. The installer does **not** add that rule unless you
 ```
 
 The rule lets your account run exactly `/usr/bin/intel_gpu_top`, with no arguments, without a
-password, and nothing else. It is written to `/etc/sudoers.d/sc7-intel-gpu-top` only if that
-program is the system's own file (owned by root, not writable by anyone else), and only after
-`visudo` has accepted it. `./uninstall.sh` removes the rule; if it cannot, it prints the command
-to do so. To remove it by hand: `sudo rm -f /etc/sudoers.d/sc7-intel-gpu-top`.
+password, and nothing else. It is written to `/etc/sudoers.d/sc7-intel-gpu-top` only if:
+
+- every directory and symbolic link on the way to that program is under root's control only;
+- the program is an unmodified file of an installed package;
+- the system tools used to write the rule pass the same ownership checks;
+- `visudo` has accepted the rule.
+
+Each change is one `sudo` call that holds a lock on `/etc/sudoers.d`, so two installations at the
+same time cannot leave a partial rule. `scripts/intel-gpu-sudo.sh status` prints the state of the rule:
+
+| State | Exit code | Meaning | `./install.sh` | `./install.sh --with-intel-gpu-sudo` |
+|---|---|---|---|---|
+| `absent` | 0 | No rule | writes nothing | installs the rule |
+| `canonical` | 10 | The rule above, for your account | keeps it | keeps it |
+| `legacy` | 11 | Anything else, for example a rule for a program in a home directory | **removes it** | replaces it, or removes it if the new rule is refused |
+| `foreign` | 12 | The rule above, for another account | leaves it alone | leaves it alone and reports it |
+| `unknown` | 13 | It could not be read without a password | prints how to check it | asks for the password |
 
 **Upgrading:** earlier installers could add this rule without asking, for whichever
-`intel_gpu_top` came first in `PATH`. Check it with `sudo cat /etc/sudoers.d/sc7-intel-gpu-top`.
-If it names anything other than `/usr/bin/intel_gpu_top`, remove it with the command above; a
-program you can modify would otherwise run as root without a password.
+`intel_gpu_top` came first in `PATH`; a program you can modify would then run as root without a
+password. `./install.sh` removes such a rule when `sudo` needs no password at that moment. It never
+asks for one just for this: it prints a line instead. Account names with a dot or a capital letter
+are not supported: an old rule for such an account counts as `legacy`, and once it is removed the
+installer refuses to add a new one. To check and clean up yourself:
 
-AMD and NVIDIA panes need no sudo rule.
+```bash
+scripts/intel-gpu-sudo.sh status
+scripts/intel-gpu-sudo.sh migrate   # removes a legacy rule, and nothing else
+```
+
+`./uninstall.sh` removes your rule and verifies that it is gone. By hand:
+`scripts/intel-gpu-sudo.sh remove`, or `sudo rm -f /etc/sudoers.d/sc7-intel-gpu-top`.
+
+For automation:
+
+- `./uninstall.sh` prints one line, `SC7_RACK_SUDO_RULE=<state>`. It exits with 0 for
+  `absent`, `removed` and `not-applicable` (nothing suggests that there is a rule), and with 3 for
+  `left` and `unverified`: Rack is uninstalled, but a rule remains or may remain. The rule of
+  another account counts as `left`. Any other non-zero status means that it stopped early; if
+  the line is missing, the rule was not checked.
+- `./install.sh` exits with 3 when Rack is installed, but the rule you asked for was not written
+  or the removal of a legacy rule failed. Without the option, a rule that could not be read because
+  `sudo` needs a password does **not** change the exit status, and an old rule may still be active:
+  check with `scripts/intel-gpu-sudo.sh status`.
+- `install`, `remove`, `status` and `migrate` never ask for a password without a terminal. Their
+  other exit codes are listed at the top of `scripts/intel-gpu-sudo.sh`.
+
+AMD and NVIDIA panes need no sudo rule, and on a machine without Intel tooling or an old rule the
+scripts never call `sudo` for it.
+
 The installer checks the actual `cosmic-monitor` executable after the package
 step and stops with an explanation if version 1.9.0 or newer is unavailable.
 See [Monitor version parity](docs/MONITOR_VERSION_PARITY.md) for the laptop2
